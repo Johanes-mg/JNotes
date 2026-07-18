@@ -70,6 +70,7 @@ gradlew assembleDebug
 ### Sur Linux
 ./gradlew assembleDebug
 
-####📂 Où trouver l'APK Debug ?
-bash
+#### 📂 Où trouver l'APK Debug ?
+test
+
 ~JNotes\app\build\outputs\apk\debug\app-debug.apk
