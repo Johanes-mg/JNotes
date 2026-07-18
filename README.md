@@ -68,11 +68,11 @@ gradlew assembleDebug
 ./gradlew clean
 ./gradlew assembleDebug
 
-
-#### 📂 Où trouver l'APK Debug ?
 ---
-~JNotes\app\build\outputs\apk\debug\app-debug.apk
+#### 📂 Où trouver l'APK Debug ?
 
+~JNotes\app\build\outputs\apk\debug\app-debug.apk
+---
 ## Auteur
 
 Johanès Falitiana
