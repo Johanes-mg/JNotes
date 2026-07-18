@@ -37,10 +37,10 @@ Avant de commencer, assurez-vous d'avoir installé :
 ---
 
 ## 📥 Installation
-
+---
 ### 1️⃣ Cloner le projet
 
-```bash
+
 # Via HTTPS
 git clone https://github.com/Johanes-mg/JNotes.git
 
@@ -50,7 +50,7 @@ git clone git@github.com:Johanes-mg/JNotes.git
 # Accéder au dossier
 cd JNotes
 
-```
+---
 ### 2️⃣ Ouvrir dans Android Studio
 
 #Lancez Android Studio
@@ -181,4 +181,4 @@ app/build/outputs/apk/release/app-release.apk
 Chemin complet sur Windows :
 text
 
-!\JNotes\app\build\outputs\apk\release\app-release.apk
+~\JNotes\app\build\outputs\apk\release\app-release.apk
