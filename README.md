@@ -51,26 +51,24 @@ cd JNotes
 ---
 ### 2️⃣ Ouvrir dans Android Studio
 
-# Lancez Android Studio
+## Android Studio
+Lancer le programme
 
-Sélectionnez le dossier JNotes
+Sélectionnez le dossier JNotes et faites vos modifs
 
 ## 📦 Génération de l'apk
 
-🟢 Étape 1 : Nettoyer le projet (Clean)
-### Sur Windows (PowerShell ou CMD)
+### Nettoyer le projet et debug 
+
+## Sur Windows (PowerShell ou CMD)
 gradlew clean
-
-### Sur Mac / Linux
-./gradlew clean
-
-🟢 Étape 2 : Générer l'APK de débogage (Debug)
-### Sur Windows
 gradlew assembleDebug
-### Sur Linux
+
+## Sur Linux
+./gradlew clean
 ./gradlew assembleDebug
 
+
 #### 📂 Où trouver l'APK Debug ?
-text
 
 ~JNotes\app\build\outputs\apk\debug\app-debug.apk
