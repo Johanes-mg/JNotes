@@ -50,19 +50,14 @@ git clone git@github.com:Johanes-mg/JNotes.git
 # Accéder au dossier
 cd JNotes
 
-2️⃣ Ouvrir dans Android Studio
+```
+### 2️⃣ Ouvrir dans Android Studio
 
-    Lancez Android Studio
+#Lancez Android Studio
 
-    Cliquez sur "Open"
+Sélectionnez le dossier JNotes
 
-    Sélectionnez le dossier JNotes
-
-    Attendez que le projet se charge (Gradle va télécharger les dépendances)
-
-    ⏱️ Premier chargement : 2-5 minutes selon votre connexion
-
-📦 Génération de l'APK - Tutoriel complet
+##📦 Génération de l'APK - Tutoriel complet
 
 Ce tutoriel vous guide étape par étape pour générer un fichier APK installable sur n'importe quel téléphone Android.
 🟢 Étape 1 : Nettoyer le projet (Clean)
@@ -99,7 +94,7 @@ bash
 # Sur Windows
 gradlew assembleDebug
 
-# Sur Mac / Linux
+# Sur Linux
 ./gradlew assembleDebug
 
 📂 Où trouver l'APK Debug ?
@@ -110,7 +105,7 @@ app/build/outputs/apk/debug/app-debug.apk
 Chemin complet sur Windows :
 text
 
-D:\Creation\Kotlin\JNotes\app\build\outputs\apk\debug\app-debug.apk
+~JNotes\app\build\outputs\apk\debug\app-debug.apk
 
 🟢 Étape 3 : Générer l'APK de Release (signée)
 
@@ -169,14 +164,6 @@ keyPassword=VOTRE_MOT_DE_PASSE_CLE
 keyAlias=jnotes
 storeFile=../jnotes.jks
 
-    ⚠️ IMPORTANT - SÉCURITÉ :
-
-        Ajoutez keystore.properties à votre .gitignore
-
-        Ne partagez JAMAIS votre fichier .jks ou vos mots de passe
-
-        Sauvegardez ces informations dans un endroit sûr
-
 3.3 Générer l'APK Release
 bash
 
@@ -194,4 +181,4 @@ app/build/outputs/apk/release/app-release.apk
 Chemin complet sur Windows :
 text
 
-D:\Creation\Kotlin\JNotes\app\build\outputs\apk\release\app-release.apk
+!\JNotes\app\build\outputs\apk\release\app-release.apk
