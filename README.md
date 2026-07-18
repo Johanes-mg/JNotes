@@ -71,6 +71,6 @@ gradlew assembleDebug
 ./gradlew assembleDebug
 
 #### 📂 Où trouver l'APK Debug ?
-test
+text
 
 ~JNotes\app\build\outputs\apk\debug\app-debug.apk
