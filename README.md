@@ -24,6 +24,20 @@ Application Android moderne développée avec **Kotlin** et **Jetpack Compose** 
 
 ---
 
+## 📸 Captures d'écran
+
+### Navigation dans l'application
+
+| Écran | Description |
+|-------|-------------|
+| <img src="captures/1.jpg" width="200"/> | **Icône de l'application** - Logo JNotes |
+| <img src="captures/2.jpg" width="200"/> | **Écran principal** - Liste des matières par catégorie avec leurs notes |
+| <img src="captures/3.jpg" width="200"/> | **Ajout d'une matière** - Dialogue de saisie avec nom, note et catégorie |
+| <img src="captures/4.jpg" width="200"/> | **Sélection de catégorie** - Liste déroulante des catégories disponibles |
+| <img src="captures/5.jpg" width="200"/> | **Gestion des catégories** - Ajout et suppression de catégories |
+
+---
+
 ## 🛠️ Prérequis
 
 Avant de commencer, assurez-vous d'avoir installé :
