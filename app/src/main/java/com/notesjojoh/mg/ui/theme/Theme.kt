@@ -3,21 +3,20 @@ package com.notesjojoh.mg.ui.theme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.graphics.Color
 
-private val LightColorScheme = lightColorScheme(
-    primary = Color(0xFF6200EE),
-    secondary = Color(0xFF03DAC5),
-    tertiary = Color(0xFFBB86FC),
-    surfaceVariant = Color(0xFFCCC2DC).copy(alpha = 0.2f)
+private val LightColors = lightColorScheme(
+    primary = Purple,
+    onPrimary = androidx.compose.ui.graphics.Color.White,
+    primaryContainer = androidx.compose.ui.graphics.Color(0xFFEDE7F6),
+    onPrimaryContainer = PurpleDark,
+    secondary = Teal,
+    tertiary = Cyan
 )
 
 @Composable
-fun JNotesTheme(
-    content: @Composable () -> Unit
-) {
+fun JNotesTheme(content: @Composable () -> Unit) {
     MaterialTheme(
-        colorScheme = LightColorScheme,
+        colorScheme = LightColors,
         typography = Typography,
         content = content
     )

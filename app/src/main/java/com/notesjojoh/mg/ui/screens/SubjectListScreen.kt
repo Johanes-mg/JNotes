@@ -1,6 +1,16 @@
 package com.notesjojoh.mg.ui.screens
 
+import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -12,222 +22,138 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.Divider
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SmallFloatingActionButton
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.notesjojoh.mg.data.Subject
+import com.notesjojoh.mg.data.SubjectJsonIo
 import com.notesjojoh.mg.data.SubjectRepository
-import kotlin.math.roundToInt
+import com.notesjojoh.mg.ui.screens.dialogs.AddSubjectDialog
+import com.notesjojoh.mg.ui.screens.dialogs.CategoryManagerDialog
+import com.notesjojoh.mg.ui.screens.dialogs.EditSubjectDialog
+import com.notesjojoh.mg.ui.screens.dialogs.ExportJsonBottomSheet
 
-fun formatGrade(grade: Double?): String {
-    if (grade == null) return "-"
-    val rounded = (grade * 100).roundToInt() / 100.0
-    return if (rounded == rounded.toInt().toDouble()) {
-        rounded.toInt().toString()
-    } else {
-        String.format("%.2f", rounded)
-    }
+private const val SANS_CATEGORIE = ""
+
+private data class CategoryGroup(
+    val name: String,
+    val displayName: String,
+    val subjects: List<Subject>,
+    val average: Double?
+)
+
+private enum class LucideFabIcon {
+    ADD_SUBJECT,
+    CATEGORIES,
+    IMPORT_JSON,
+    EXPORT_JSON
 }
 
-fun getGradeColor(grade: Double?): Color {
-    if (grade == null) return Color.Gray
-    return when {
-        grade < 5 -> Color.Red
-        grade < 10 -> Color(0xFFFF9800)
-        else -> Color(0xFF4CAF50)
-    }
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SubjectListScreen(repository: SubjectRepository) {
-    var showAddDialog by remember { mutableStateOf(false) }
-    var showCategoryManager by remember { mutableStateOf(false) }
-    var subjectToEdit by remember { mutableStateOf<Subject?>(null) }
+    val context = LocalContext.current
+    var fabMenuExpanded by remember { mutableStateOf(false) }
+    var showAdd by remember { mutableStateOf(false) }
+    var showCategories by remember { mutableStateOf(false) }
+    var showExportSheet by remember { mutableStateOf(false) }
+    var editing by remember { mutableStateOf<Subject?>(null) }
+    var lastSelectedCategory by rememberSaveable { mutableStateOf("") }
 
     val subjects = repository.subjects
     val categories = repository.categories
-    val average = repository.getAverage()
 
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                title = {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
+    val importLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            SubjectJsonIo.importFromJsonUri(context, uri)
+                .onSuccess { payload ->
+                    repository.replaceAllData(payload.subjects, payload.categories)
+                    lastSelectedCategory = payload.categories.firstOrNull().orEmpty()
+                    Toast.makeText(context, "Import JSON réussi", Toast.LENGTH_SHORT).show()
+                }
+                .onFailure { err ->
+                    Toast.makeText(context, "Erreur import : ${err.message}", Toast.LENGTH_LONG).show()
+                }
+        }
+    }
+
+    val groups by remember {
+        derivedStateOf { computeGroups(subjects, categories) }
+    }
+    val generalAverage by remember {
+        derivedStateOf { computeAverage(subjects) }
+    }
+
+    val onEdit: (Subject) -> Unit = remember {
+        { s: Subject -> editing = s }
+    }
+    val onDelete: (String) -> Unit = remember(repository) {
+        { id: String -> repository.deleteSubject(id) }
+    }
+
+    Scaffold(modifier = Modifier.fillMaxSize()) { padding ->
+        Box(modifier = Modifier.fillMaxSize().padding(padding)) {
+            Column(modifier = Modifier.fillMaxSize().padding(horizontal = 4.dp).padding(bottom = 16.dp)) {
+                if (groups.isEmpty()) {
+                    Box(
+                        modifier = Modifier.fillMaxSize().weight(1f),
+                        contentAlignment = Alignment.Center
                     ) {
                         Text(
-                            text = "JNotes",
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 20.sp
-                        )
-                        Text(
-                            text = "© JoJoh",
-                            fontSize = 12.sp,
-                            color = Color.Gray,
-                            modifier = Modifier.padding(end = 8.dp)
+                            text = "Encore vide.",
+                            fontSize = 20.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            fontWeight = FontWeight.Medium
                         )
                     }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.primaryContainer,
-                    titleContentColor = MaterialTheme.colorScheme.onPrimaryContainer
-                )
-            )
-        },
-        floatingActionButton = {
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                FloatingActionButton(
-                    onClick = { repository.refresh() },
-                    containerColor = MaterialTheme.colorScheme.secondaryContainer,
-                    contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                    modifier = Modifier.size(56.dp)
-                ) {
-                    Icon(Icons.Default.Refresh, contentDescription = "Rafraîchir")
-                }
-                
-                FloatingActionButton(
-                    onClick = { showAddDialog = true },
-                    containerColor = MaterialTheme.colorScheme.primary
-                ) {
-                    Icon(Icons.Default.Add, contentDescription = "Ajouter")
-                }
-                
-                FloatingActionButton(
-                    onClick = { showCategoryManager = true },
-                    containerColor = Color(0xFF00BCD4),
-                    contentColor = Color.White,
-                    modifier = Modifier.size(56.dp)
-                ) {
-                    Text(
-                        text = "+C",
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 18.sp
-                    )
-                }
-            }
-        }
-    ) { paddingValues ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(paddingValues)
-        ) {
-            if (subjects.isEmpty() && categories.isEmpty()) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .weight(1f),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.Center
-                ) {
-                    Text(
-                        text = "Encore vide.",
-                        fontSize = 20.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        fontWeight = FontWeight.Medium
-                    )
-                }
-            } else {
-                LazyColumn(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .weight(1f)
-                ) {
-                    val displayCategories = mutableListOf<String>()
-                    displayCategories.addAll(categories.sorted())
-                    
-                    if (subjects.any { it.category.isEmpty() }) {
-                        displayCategories.add("Sans catégorie")
-                    }
-                    
-                    val categoriesToShow = displayCategories.filter { category ->
-                        val categorySubjects = if (category == "Sans catégorie") {
-                            subjects.filter { it.category.isEmpty() }
-                        } else {
-                            subjects.filter { it.category == category }
-                        }
-                        categorySubjects.isNotEmpty()
-                    }
-                    
-                    categoriesToShow.forEach { category ->
-                        val categorySubjects = if (category == "Sans catégorie") {
-                            subjects.filter { it.category.isEmpty() }
-                        } else {
-                            subjects.filter { it.category == category }
-                        }
-                        
-                        val grades = categorySubjects.mapNotNull { it.grade }
-                        val categoryAverage = if (grades.isNotEmpty()) grades.average() else null
-                        
-                        item {
-                            Column {
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(horizontal = 16.dp, vertical = 8.dp)
-                                        .padding(top = 12.dp),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Text(
-                                        text = category,
-                                        fontSize = 18.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        color = MaterialTheme.colorScheme.primary
-                                    )
-                                    Text(
-                                        text = if (categoryAverage != null) formatGrade(categoryAverage) else "-",
-                                        fontSize = 16.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        color = if (categorySubjects.isNotEmpty()) getGradeColor(categoryAverage) else Color.Gray
-                                    )
-                                }
-                                
-                                categorySubjects.forEach { subject ->
+                } else {
+                    LazyColumn(modifier = Modifier.fillMaxSize().weight(1f)) {
+                        groups.forEach { group ->
+                            item(key = "header_" + group.displayName) {
+                                CategoryHeader(group.displayName, group.average)
+                            }
+                            val subList = group.subjects
+                            for (s in subList) {
+                                item(key = s.id) {
                                     SubjectItem(
-                                        subject = subject,
-                                        onEdit = { subjectToEdit = subject },
-                                        onDelete = { repository.deleteSubject(subject.id) }
+                                        subject = s,
+                                        onEdit = onEdit,
+                                        onDelete = onDelete
                                     )
                                 }
-                                
-                                Divider(
+                            }
+                            item(key = "divider_" + group.displayName) {
+                                HorizontalDivider(
                                     modifier = Modifier.padding(horizontal = 16.dp),
                                     color = Color.LightGray.copy(alpha = 0.5f)
                                 )
@@ -235,491 +161,324 @@ fun SubjectListScreen(repository: SubjectRepository) {
                         }
                     }
                 }
+                AverageCard(generalAverage)
+                Spacer(modifier = Modifier.height(8.dp))
             }
-            
-            Card(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 8.dp),
-                colors = CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.primaryContainer
-                ),
-                elevation = CardDefaults.cardElevation(
-                    defaultElevation = 4.dp
-                )
-            ) {
-                Column(
+
+            if (fabMenuExpanded) {
+                Box(
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(16.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally
+                        .fillMaxSize()
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null
+                        ) { fabMenuExpanded = false }
+                )
+            }
+
+            Column(
+                modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp),
+                horizontalAlignment = Alignment.End,
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                AnimatedVisibility(
+                    visible = fabMenuExpanded,
+                    enter = fadeIn() + slideInVertically { it / 2 },
+                    exit = fadeOut() + slideOutVertically { it / 2 }
                 ) {
-                    Text(
-                        text = "Moyenne Générale",
-                        fontSize = 16.sp,
-                        fontWeight = FontWeight.Medium,
-                        color = MaterialTheme.colorScheme.onPrimaryContainer
-                    )
-                    
-                    Spacer(modifier = Modifier.height(4.dp))
-                    
-                    Text(
-                        text = if (average == null) "- / 20" else "${formatGrade(average)} / 20",
-                        fontSize = 24.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = getGradeColor(average)
+                    Column(
+                        horizontalAlignment = Alignment.End,
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        SmartFabActionItem(
+                            label = "Exporter JSON",
+                            iconType = LucideFabIcon.EXPORT_JSON,
+                            containerColor = Color(0xFF3949AB),
+                            onClick = {
+                                fabMenuExpanded = false
+                                showExportSheet = true
+                            }
+                        )
+                        SmartFabActionItem(
+                            label = "Importer JSON",
+                            iconType = LucideFabIcon.IMPORT_JSON,
+                            containerColor = Color(0xFF00897B),
+                            onClick = {
+                                fabMenuExpanded = false
+                                importLauncher.launch(arrayOf("application/json", "text/json", "application/octet-stream", "*/*"))
+                            }
+                        )
+                        SmartFabActionItem(
+                            label = "Catégories",
+                            iconType = LucideFabIcon.CATEGORIES,
+                            containerColor = Color(0xFF00BCD4),
+                            onClick = {
+                                fabMenuExpanded = false
+                                showCategories = true
+                            }
+                        )
+                        SmartFabActionItem(
+                            label = "Ajouter",
+                            iconType = LucideFabIcon.ADD_SUBJECT,
+                            containerColor = MaterialTheme.colorScheme.secondary,
+                            onClick = {
+                                fabMenuExpanded = false
+                                showAdd = true
+                            }
+                        )
+                    }
+                }
+
+                FloatingActionButton(
+                    onClick = { fabMenuExpanded = !fabMenuExpanded },
+                    containerColor = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(56.dp)
+                ) {
+                    Icon(
+                        imageVector = if (fabMenuExpanded) Icons.Default.Close else Icons.Default.Add,
+                        contentDescription = "Actions",
+                        modifier = Modifier.size(28.dp)
                     )
                 }
             }
-            
-            Spacer(modifier = Modifier.height(8.dp))
-        }
 
-        if (showAddDialog) {
-            AddSubjectDialog(
-                categories = categories,
-                onDismiss = { showAddDialog = false },
-                onConfirm = { name, grade, category ->
-                    repository.addSubject(name, grade, category)
-                    showAddDialog = false
-                }
-            )
-        }
-
-        if (showCategoryManager) {
-            CategoryManagerDialog(
-                categories = categories,
-                onDismiss = { showCategoryManager = false },
-                onAddCategory = { categoryName ->
-                    repository.addCategory(categoryName)
-                },
-                onDeleteCategory = { categoryName ->
-                    repository.deleteCategory(categoryName)
-                }
-            )
-        }
-
-        subjectToEdit?.let { subject ->
-            SubjectDialog(
-                title = "Modifier la matière",
-                initialName = subject.name,
-                initialGrade = subject.grade,
-                initialCategory = subject.category,
-                categories = categories,
-                onDismiss = { subjectToEdit = null },
-                onConfirm = { name, grade, category ->
-                    repository.updateSubject(subject.id, name, grade, category)
-                    subjectToEdit = null
-                }
-            )
+            if (showAdd) {
+                AddSubjectDialog(
+                    categories = categories,
+                    initialCategory = lastSelectedCategory,
+                    onDismiss = { showAdd = false },
+                    onConfirm = { name, grade, category ->
+                        lastSelectedCategory = category
+                        repository.addSubject(name, grade, category)
+                        showAdd = false
+                    }
+                )
+            }
+            if (showCategories) {
+                CategoryManagerDialog(
+                    categories = categories,
+                    onDismiss = { showCategories = false },
+                    onAddCategory = { repository.addCategory(it) },
+                    onDeleteCategory = { repository.deleteCategory(it) }
+                )
+            }
+            if (showExportSheet) {
+                ExportJsonBottomSheet(
+                    onDismiss = { showExportSheet = false },
+                    onConfirmExport = { nom, classe ->
+                        SubjectJsonIo.exportToJson(
+                            context = context,
+                            nom = nom,
+                            classe = classe,
+                            subjects = subjects.toList(),
+                            categories = categories.toList()
+                        ).onSuccess { savedPath ->
+                            showExportSheet = false
+                            Toast.makeText(context, "Exporté : $savedPath", Toast.LENGTH_LONG).show()
+                        }.onFailure { err ->
+                            Toast.makeText(context, "Erreur export : ${err.message}", Toast.LENGTH_LONG).show()
+                        }
+                    }
+                )
+            }
+            editing?.let { subject ->
+                EditSubjectDialog(
+                    subject = subject,
+                    categories = categories,
+                    onDismiss = { editing = null },
+                    onConfirm = { name, grade, category ->
+                        repository.updateSubject(subject.id, name, grade, category)
+                        editing = null
+                    }
+                )
+            }
         }
     }
 }
 
 @Composable
-fun SubjectItem(
-    subject: Subject,
-    onEdit: () -> Unit,
-    onDelete: () -> Unit
+private fun SmartFabActionItem(
+    label: String,
+    iconType: LucideFabIcon,
+    containerColor: Color,
+    onClick: () -> Unit
 ) {
     Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable { onEdit() }
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Surface(
+            shape = RoundedCornerShape(8.dp),
+            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            shadowElevation = 2.dp
+        ) {
+            Text(
+                text = label,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Medium,
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+            )
+        }
+        SmallFloatingActionButton(
+            onClick = onClick,
+            shape = RoundedCornerShape(10.dp),
+            containerColor = containerColor,
+            contentColor = Color.White,
+            modifier = Modifier.size(44.dp)
+        ) {
+            LucideActionIcon(iconType = iconType, taille = 20.dp, couleur = Color.White)
+        }
+    }
+}
+
+@Composable
+private fun LucideActionIcon(
+    iconType: LucideFabIcon,
+    taille: Dp,
+    couleur: Color
+) {
+    Canvas(modifier = Modifier.size(taille)) {
+        val u = size.width / 24f
+        val stroke = Stroke(width = 2f * u, cap = StrokeCap.Round, join = StrokeJoin.Round)
+        when (iconType) {
+            LucideFabIcon.ADD_SUBJECT -> {
+                drawLine(couleur, Offset(12f * u, 5f * u), Offset(12f * u, 19f * u), 2f * u, StrokeCap.Round)
+                drawLine(couleur, Offset(5f * u, 12f * u), Offset(19f * u, 12f * u), 2f * u, StrokeCap.Round)
+            }
+            LucideFabIcon.CATEGORIES -> {
+                val folder = Path().apply {
+                    moveTo(20f * u, 20f * u)
+                    lineTo(4f * u, 20f * u)
+                    cubicTo(2.9f * u, 20f * u, 2f * u, 19.1f * u, 2f * u, 18f * u)
+                    lineTo(2f * u, 6f * u)
+                    cubicTo(2f * u, 4.9f * u, 2.9f * u, 4f * u, 4f * u, 4f * u)
+                    lineTo(7.9f * u, 4f * u)
+                    cubicTo(8.57f * u, 4f * u, 9.2f * u, 4.33f * u, 9.58f * u, 4.88f)
+                    lineTo(10.42f * u, 6.12f * u)
+                    cubicTo(10.8f * u, 6.67f * u, 11.43f * u, 7f * u, 12.1f * u, 7f * u)
+                    lineTo(20f * u, 7f * u)
+                    cubicTo(21.1f * u, 7f * u, 22f * u, 7.9f * u, 22f * u, 9f * u)
+                    lineTo(22f * u, 18f * u)
+                    cubicTo(22f * u, 19.1f * u, 21.1f * u, 20f * u, 20f * u, 20f * u)
+                    close()
+                }
+                drawPath(folder, color = couleur, style = stroke)
+                drawLine(couleur, Offset(12f * u, 11f * u), Offset(12f * u, 17f * u), 2f * u, StrokeCap.Round)
+                drawLine(couleur, Offset(9f * u, 14f * u), Offset(15f * u, 14f * u), 2f * u, StrokeCap.Round)
+            }
+            LucideFabIcon.IMPORT_JSON -> {
+                drawLine(couleur, Offset(12f * u, 3f * u), Offset(12f * u, 15f * u), 2f * u, StrokeCap.Round)
+                val arrow = Path().apply {
+                    moveTo(7f * u, 10f * u)
+                    lineTo(12f * u, 15f * u)
+                    lineTo(17f * u, 10f * u)
+                }
+                drawPath(arrow, color = couleur, style = stroke)
+                val tray = Path().apply {
+                    moveTo(21f * u, 15f * u)
+                    lineTo(21f * u, 19f * u)
+                    cubicTo(21f * u, 20.1f * u, 20.1f * u, 21f * u, 19f * u, 21f * u)
+                    lineTo(5f * u, 21f * u)
+                    cubicTo(3.9f * u, 21f * u, 3f * u, 20.1f * u, 3f * u, 19f * u)
+                    lineTo(3f * u, 15f * u)
+                }
+                drawPath(tray, color = couleur, style = stroke)
+            }
+            LucideFabIcon.EXPORT_JSON -> {
+                drawLine(couleur, Offset(12f * u, 15f * u), Offset(12f * u, 3f * u), 2f * u, StrokeCap.Round)
+                val arrow = Path().apply {
+                    moveTo(17f * u, 8f * u)
+                    lineTo(12f * u, 3f * u)
+                    lineTo(7f * u, 8f * u)
+                }
+                drawPath(arrow, color = couleur, style = stroke)
+                val tray = Path().apply {
+                    moveTo(21f * u, 15f * u)
+                    lineTo(21f * u, 19f * u)
+                    cubicTo(21f * u, 20.1f * u, 20.1f * u, 21f * u, 19f * u, 21f * u)
+                    lineTo(5f * u, 21f * u)
+                    cubicTo(3.9f * u, 21f * u, 3f * u, 20.1f * u, 3f * u, 19f * u)
+                    lineTo(3f * u, 15f * u)
+                }
+                drawPath(tray, color = couleur, style = stroke)
+            }
+        }
+    }
+}
+
+@Composable
+private fun CategoryHeader(title: String, average: Double?) {
+    val avgText = remember(average) { formatGrade(average) }
+    val tint = remember(average) { gradeColor(average) }
+    Row(
+        modifier = Modifier.fillMaxWidth()
             .padding(horizontal = 16.dp, vertical = 8.dp)
-            .padding(start = 16.dp),
+            .padding(top = 12.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
         Text(
-            text = subject.name,
-            fontWeight = FontWeight.Medium,
-            fontSize = 15.sp,
-            color = MaterialTheme.colorScheme.onSurface,
-            modifier = Modifier.weight(1f)
-        )
-        
-        Text(
-            text = "${formatGrade(subject.grade)} / 20",
-            fontSize = 15.sp,
-            color = getGradeColor(subject.grade),
+            text = title,
+            fontSize = 18.sp,
             fontWeight = FontWeight.Bold,
-            modifier = Modifier.padding(end = 8.dp)
+            color = MaterialTheme.colorScheme.primary
         )
-        
-        IconButton(
-            onClick = onDelete,
-            modifier = Modifier.size(32.dp)
-        ) {
-            Icon(
-                Icons.Default.Delete,
-                contentDescription = "Supprimer",
-                tint = MaterialTheme.colorScheme.error,
-                modifier = Modifier.size(18.dp)
-            )
-        }
+        Text(
+            text = avgText,
+            fontSize = 16.sp,
+            fontWeight = FontWeight.Bold,
+            color = tint
+        )
     }
 }
 
-@Composable
-fun AddSubjectDialog(
-    categories: List<String>,
-    onDismiss: () -> Unit,
-    onConfirm: (String, Double?, String) -> Unit
-) {
-    var name by remember { mutableStateOf("") }
-    var gradeText by remember { mutableStateOf("") }
-    var selectedCategory by remember { mutableStateOf<String?>(null) }
-    var expanded by remember { mutableStateOf(false) }
-    var errorMessage by remember { mutableStateOf<String?>(null) }
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Ajouter une matière") },
-        text = {
-            Column {
-                OutlinedTextField(
-                    value = name,
-                    onValueChange = {
-                        name = it
-                        errorMessage = null
-                    },
-                    label = { Text("Nom de la matière") },
-                    modifier = Modifier.fillMaxWidth(),
-                    isError = name.isBlank() && errorMessage != null
-                )
-                Spacer(modifier = Modifier.height(8.dp))
-                OutlinedTextField(
-                    value = gradeText,
-                    onValueChange = {
-                        gradeText = it
-                        errorMessage = null
-                    },
-                    label = { Text("Note (0-20)") },
-                    modifier = Modifier.fillMaxWidth(),
-                    isError = errorMessage != null
-                )
-                Spacer(modifier = Modifier.height(8.dp))
-                
-                Box(modifier = Modifier.fillMaxWidth()) {
-                    OutlinedTextField(
-                        value = selectedCategory ?: "Aucune catégorie",
-                        onValueChange = { },
-                        label = { Text("Catégorie") },
-                        modifier = Modifier.fillMaxWidth(),
-                        readOnly = true,
-                        trailingIcon = {
-                            TextButton(
-                                onClick = { expanded = !expanded }
-                            ) {
-                                Text(if (expanded) "▲" else "▼")
-                            }
-                        }
-                    )
-                    
-                    DropdownMenu(
-                        expanded = expanded,
-                        onDismissRequest = { expanded = false },
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        DropdownMenuItem(
-                            text = { Text("Aucune catégorie") },
-                            onClick = {
-                                selectedCategory = null
-                                expanded = false
-                            }
-                        )
-                        categories.forEach { category ->
-                            DropdownMenuItem(
-                                text = { Text(category) },
-                                onClick = {
-                                    selectedCategory = category
-                                    expanded = false
-                                }
-                            )
-                        }
-                    }
-                }
-                
-                if (errorMessage != null) {
-                    Text(
-                        text = errorMessage!!,
-                        color = MaterialTheme.colorScheme.error,
-                        fontSize = 14.sp,
-                        modifier = Modifier.padding(top = 4.dp)
-                    )
-                }
-            }
-        },
-        confirmButton = {
-            TextButton(
-                onClick = {
-                    try {
-                        val grade = if (gradeText.isBlank()) null else gradeText.toDoubleOrNull()
-                        when {
-                            name.isBlank() -> errorMessage = "Veuillez entrer un nom"
-                            grade != null && (grade < 0.0 || grade > 20.0) -> errorMessage = "La note doit être entre 0 et 20"
-                            else -> {
-                                onConfirm(name.trim(), grade, selectedCategory ?: "")
-                            }
-                        }
-                    } catch (e: Exception) {
-                        errorMessage = "Veuillez entrer des valeurs valides"
-                    }
-                }
-            ) {
-                Text("OK")
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text("Annuler")
-            }
+private fun computeGroups(
+    subjects: List<Subject>,
+    categories: List<String>
+): List<CategoryGroup> {
+    val map = LinkedHashMap<String, MutableList<Subject>>(categories.size + 1)
+    val n = categories.size
+    for (i in 0 until n) {
+        map[categories[i]] = ArrayList(4)
+    }
+    val sN = subjects.size
+    for (i in 0 until sN) {
+        val s = subjects[i]
+        val key = s.category
+        val list = map[key]
+        if (list != null) list.add(s) else {
+            val created = ArrayList<Subject>(4)
+            created.add(s)
+            map[key] = created
         }
-    )
+    }
+    val result = ArrayList<CategoryGroup>(map.size)
+    for ((key, list) in map) {
+        if (list.isEmpty()) continue
+        val display = if (key == SANS_CATEGORIE) "Sans catégorie" else key
+        val ordered = ArrayList<Subject>(list.size)
+        ordered.addAll(list)
+        ordered.sortBy { it.name.lowercase() }
+        result.add(
+            CategoryGroup(
+                name = key,
+                displayName = display,
+                subjects = ordered,
+                average = computeAverage(ordered)
+            )
+        )
+    }
+    result.sortBy { if (it.name == SANS_CATEGORIE) "\uFFFF" else it.name.lowercase() }
+    return result
 }
 
-@Composable
-fun CategoryManagerDialog(
-    categories: List<String>,
-    onDismiss: () -> Unit,
-    onAddCategory: (String) -> Unit,
-    onDeleteCategory: (String) -> Unit
-) {
-    var newCategoryName by remember { mutableStateOf("") }
-    var errorMessage by remember { mutableStateOf<String?>(null) }
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Gérer les catégories") },
-        text = {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(400.dp)
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    OutlinedTextField(
-                        value = newCategoryName,
-                        onValueChange = {
-                            newCategoryName = it
-                            errorMessage = null
-                        },
-                        label = { Text("Nouvelle catégorie") },
-                        modifier = Modifier.weight(1f),
-                        isError = errorMessage != null
-                    )
-                    
-                    TextButton(
-                        onClick = {
-                            if (newCategoryName.isBlank()) {
-                                errorMessage = "Veuillez entrer un nom"
-                            } else if (categories.contains(newCategoryName.trim())) {
-                                errorMessage = "Cette catégorie existe déjà"
-                            } else {
-                                onAddCategory(newCategoryName.trim())
-                                newCategoryName = ""
-                                errorMessage = null
-                            }
-                        }
-                    ) {
-                        Text("Ajouter")
-                    }
-                }
-                
-                if (errorMessage != null) {
-                    Text(
-                        text = errorMessage!!,
-                        color = MaterialTheme.colorScheme.error,
-                        fontSize = 14.sp,
-                        modifier = Modifier.padding(top = 4.dp)
-                    )
-                }
-                
-                Spacer(modifier = Modifier.height(8.dp))
-                Divider()
-                Spacer(modifier = Modifier.height(8.dp))
-                
-                if (categories.isEmpty()) {
-                    Text(
-                        text = "Aucune catégorie",
-                        color = Color.Gray,
-                        modifier = Modifier.padding(16.dp)
-                    )
-                } else {
-                    Text(
-                        text = "Catégories existantes :",
-                        fontWeight = FontWeight.Medium,
-                        fontSize = 14.sp,
-                        modifier = Modifier.padding(bottom = 8.dp)
-                    )
-                    
-                    LazyColumn(
-                        modifier = Modifier.fillMaxSize()
-                    ) {
-                        items(categories) { category ->
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(vertical = 4.dp),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(
-                                    text = category,
-                                    fontSize = 16.sp
-                                )
-                                
-                                IconButton(
-                                    onClick = { 
-                                        onDeleteCategory(category)
-                                    },
-                                    modifier = Modifier.size(32.dp)
-                                ) {
-                                    Icon(
-                                        Icons.Default.Delete,
-                                        contentDescription = "Supprimer",
-                                        tint = MaterialTheme.colorScheme.error,
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                }
-                            }
-                            Divider()
-                        }
-                    }
-                }
-            }
-        },
-        confirmButton = {
-            TextButton(onClick = onDismiss) {
-                Text("Fermer")
-            }
-        }
-    )
-}
-
-@Composable
-fun SubjectDialog(
-    title: String,
-    initialName: String = "",
-    initialGrade: Double? = null,
-    initialCategory: String = "",
-    categories: List<String> = emptyList(),
-    onDismiss: () -> Unit,
-    onConfirm: (String, Double?, String) -> Unit
-) {
-    var name by remember { mutableStateOf(initialName) }
-    var gradeText by remember { mutableStateOf(initialGrade?.toString() ?: "") }
-    var selectedCategory by remember { mutableStateOf(initialCategory) }
-    var expanded by remember { mutableStateOf(false) }
-    var errorMessage by remember { mutableStateOf<String?>(null) }
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(text = title) },
-        text = {
-            Column {
-                OutlinedTextField(
-                    value = name,
-                    onValueChange = {
-                        name = it
-                        errorMessage = null
-                    },
-                    label = { Text("Nom de la matière") },
-                    modifier = Modifier.fillMaxWidth(),
-                    isError = name.isBlank() && errorMessage != null
-                )
-                Spacer(modifier = Modifier.height(8.dp))
-                OutlinedTextField(
-                    value = gradeText,
-                    onValueChange = {
-                        gradeText = it
-                        errorMessage = null
-                    },
-                    label = { Text("Note (0-20)") },
-                    modifier = Modifier.fillMaxWidth(),
-                    isError = errorMessage != null
-                )
-                Spacer(modifier = Modifier.height(8.dp))
-                
-                Box(modifier = Modifier.fillMaxWidth()) {
-                    OutlinedTextField(
-                        value = if (selectedCategory.isEmpty()) "Aucune catégorie" else selectedCategory,
-                        onValueChange = { },
-                        label = { Text("Catégorie") },
-                        modifier = Modifier.fillMaxWidth(),
-                        readOnly = true,
-                        trailingIcon = {
-                            TextButton(
-                                onClick = { expanded = !expanded }
-                            ) {
-                                Text(if (expanded) "▲" else "▼")
-                            }
-                        }
-                    )
-                    
-                    DropdownMenu(
-                        expanded = expanded,
-                        onDismissRequest = { expanded = false },
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        DropdownMenuItem(
-                            text = { Text("Aucune catégorie") },
-                            onClick = {
-                                selectedCategory = ""
-                                expanded = false
-                            }
-                        )
-                        categories.forEach { category ->
-                            DropdownMenuItem(
-                                text = { Text(category) },
-                                onClick = {
-                                    selectedCategory = category
-                                    expanded = false
-                                }
-                            )
-                        }
-                    }
-                }
-                
-                if (errorMessage != null) {
-                    Text(
-                        text = errorMessage!!,
-                        color = MaterialTheme.colorScheme.error,
-                        fontSize = 14.sp,
-                        modifier = Modifier.padding(top = 4.dp)
-                    )
-                }
-            }
-        },
-        confirmButton = {
-            TextButton(
-                onClick = {
-                    try {
-                        val grade = if (gradeText.isBlank()) null else gradeText.toDoubleOrNull()
-                        when {
-                            name.isBlank() -> errorMessage = "Veuillez entrer un nom"
-                            grade != null && (grade < 0.0 || grade > 20.0) -> errorMessage = "La note doit être entre 0 et 20"
-                            else -> {
-                                onConfirm(name.trim(), grade, selectedCategory)
-                            }
-                        }
-                    } catch (e: Exception) {
-                        errorMessage = "Veuillez entrer des valeurs valides"
-                    }
-                }
-            ) {
-                Text("OK")
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text("Annuler")
-            }
-        }
-    )
+private fun computeAverage(subjects: List<Subject>): Double? {
+    var sum = 0.0
+    var count = 0
+    val n = subjects.size
+    for (i in 0 until n) {
+        val g = subjects[i].grade
+        if (g != null) { sum += g; count++ }
+    }
+    return if (count == 0) null else sum / count
 }

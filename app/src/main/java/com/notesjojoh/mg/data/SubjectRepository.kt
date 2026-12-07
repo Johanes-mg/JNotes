@@ -8,238 +8,204 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.launch
-import kotlinx.serialization.Serializable
-import kotlinx.serialization.json.Json
-import java.util.UUID
 
-private val Context.dataStore by preferencesDataStore("subjects")
+private val Context.dataStore by preferencesDataStore(name = "jnotes")
 
-@Serializable
-data class Subject(
-    val id: String = UUID.randomUUID().toString(),
-    val name: String,
-    val grade: Double? = null,
-    val category: String = "",
-    val timestamp: Long = System.currentTimeMillis()
-)
+class SubjectRepository(context: Context) {
+    private val appContext = context.applicationContext
 
-@Serializable
-data class SubjectList(val items: List<Subject> = emptyList())
+    private val KEY_SUBJECTS = stringPreferencesKey("subjects_v2")
+    private val KEY_CATEGORIES = stringPreferencesKey("categories_v2")
 
-@Serializable
-data class CategoryList(val items: List<String> = emptyList())
-
-class SubjectRepository(private val context: Context) {
-    private val SUBJECTS_KEY = stringPreferencesKey("subjects_data")
-    private val CATEGORIES_KEY = stringPreferencesKey("categories_data")
-    private val json = Json { 
-        ignoreUnknownKeys = true
-        encodeDefaults = true
-    }
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private var collectorJob: Job? = null
 
     private val _subjects = mutableStateListOf<Subject>()
     val subjects: SnapshotStateList<Subject> = _subjects
-    
+
     private val _categories = mutableStateListOf<String>()
     val categories: SnapshotStateList<String> = _categories
 
-    private val lock = Any()
+    private var lastSubjectsEncoded: String = ""
+    private var lastCategoriesEncoded: String = ""
 
     init {
-        loadSubjects()
-        loadCategories()
+        startCollecting()
     }
 
-    private fun loadSubjects() {
-        CoroutineScope(Dispatchers.IO).launch {
-            try {
-                context.dataStore.data.collect { preferences ->
-                    val jsonString = preferences[SUBJECTS_KEY] ?: ""
-                    if (jsonString.isNotEmpty()) {
-                        val subjectList = json.decodeFromString<SubjectList>(jsonString)
-                        synchronized(lock) {
-                            _subjects.clear()
-                            _subjects.addAll(subjectList.items)
-                        }
+    private fun startCollecting() {
+        collectorJob?.cancel()
+        collectorJob = scope.launch {
+            appContext.dataStore.data
+                .catch { }
+                .collect { prefs ->
+                    val subjectsRaw = prefs[KEY_SUBJECTS] ?: ""
+                    if (subjectsRaw != lastSubjectsEncoded) {
+                        lastSubjectsEncoded = subjectsRaw
+                        val decoded = SubjectCodec.decodeSubjects(subjectsRaw)
+                        applySubjects(decoded)
+                    }
+                    val catsRaw = prefs[KEY_CATEGORIES] ?: ""
+                    if (catsRaw != lastCategoriesEncoded) {
+                        lastCategoriesEncoded = catsRaw
+                        val decoded = SubjectCodec.decodeCategories(catsRaw)
+                        applyCategories(decoded)
                     }
                 }
-            } catch (e: Exception) {
-                e.printStackTrace()
-            }
         }
     }
 
-    private fun loadCategories() {
-        CoroutineScope(Dispatchers.IO).launch {
-            try {
-                context.dataStore.data.collect { preferences ->
-                    val jsonString = preferences[CATEGORIES_KEY] ?: ""
-                    if (jsonString.isNotEmpty()) {
-                        val categoryList = json.decodeFromString<CategoryList>(jsonString)
-                        synchronized(lock) {
-                            _categories.clear()
-                            _categories.addAll(categoryList.items)
-                        }
-                    }
-                }
-            } catch (e: Exception) {
-                e.printStackTrace()
+    private fun applySubjects(list: List<Subject>) {
+        val current = _subjects
+        if (current.size == list.size) {
+            var same = true
+            for (i in current.indices) {
+                if (current[i] != list[i]) { same = false; break }
             }
+            if (same) return
+        }
+        current.clear()
+        current.addAll(list)
+    }
+
+    private fun applyCategories(list: List<String>) {
+        val current = _categories
+        if (current.size == list.size) {
+            var same = true
+            for (i in current.indices) {
+                if (current[i] != list[i]) { same = false; break }
+            }
+            if (same) return
+        }
+        current.clear()
+        current.addAll(list)
+    }
+
+    private fun persistSubjects() {
+        val snapshot = ArrayList<Subject>(_subjects.size)
+        snapshot.addAll(_subjects)
+        scope.launch {
+            val encoded = SubjectCodec.encodeSubjects(snapshot)
+            lastSubjectsEncoded = encoded
+            appContext.dataStore.edit { it[KEY_SUBJECTS] = encoded }
         }
     }
 
-    private fun saveSubjects() {
-        CoroutineScope(Dispatchers.IO).launch {
-            try {
-                val currentList = synchronized(lock) { _subjects.toList() }
-                val subjectList = SubjectList(currentList)
-                val jsonString = json.encodeToString(SubjectList.serializer(), subjectList)
-                context.dataStore.edit { preferences ->
-                    preferences[SUBJECTS_KEY] = jsonString
-                }
-            } catch (e: Exception) {
-                e.printStackTrace()
-            }
+    private fun persistCategories() {
+        val snapshot = ArrayList<String>(_categories.size)
+        snapshot.addAll(_categories)
+        scope.launch {
+            val encoded = SubjectCodec.encodeCategories(snapshot)
+            lastCategoriesEncoded = encoded
+            appContext.dataStore.edit { it[KEY_CATEGORIES] = encoded }
         }
     }
 
-    private fun saveCategories() {
-        CoroutineScope(Dispatchers.IO).launch {
-            try {
-                val currentList = synchronized(lock) { _categories.toList() }
-                val categoryList = CategoryList(currentList)
-                val jsonString = json.encodeToString(CategoryList.serializer(), categoryList)
-                context.dataStore.edit { preferences ->
-                    preferences[CATEGORIES_KEY] = jsonString
-                }
-            } catch (e: Exception) {
-                e.printStackTrace()
+    fun replaceAllData(newSubjects: List<Subject>, newCategories: List<String>) {
+        _categories.clear()
+        for (c in newCategories) {
+            val trimmed = c.trim()
+            if (trimmed.isNotEmpty() && !_categories.contains(trimmed)) {
+                _categories.add(trimmed)
             }
         }
-    }
-
-    fun refresh() {
-        loadSubjects()
-        loadCategories()
+        _subjects.clear()
+        for (s in newSubjects) {
+            if (s.category.isNotEmpty() && !_categories.contains(s.category)) {
+                _categories.add(s.category)
+            }
+            _subjects.add(s)
+        }
+        persistCategories()
+        persistSubjects()
     }
 
     fun addCategory(category: String) {
         val trimmed = category.trim()
-        if (trimmed.isNotBlank()) {
-            synchronized(lock) {
-                if (!_categories.contains(trimmed)) {
-                    _categories.add(trimmed)
-                }
-            }
-            saveCategories()
-        }
+        if (trimmed.isEmpty()) return
+        if (_categories.contains(trimmed)) return
+        _categories.add(trimmed)
+        persistCategories()
     }
 
     fun deleteCategory(category: String) {
-        val subjectsToDelete = synchronized(lock) {
-            _subjects.filter { it.category == category }.toList()
+        var subjectsChanged = false
+        val toRemove = ArrayList<Int>(8)
+        for (i in _subjects.indices) {
+            if (_subjects[i].category == category) toRemove.add(i)
         }
-        subjectsToDelete.forEach { subject ->
-            synchronized(lock) {
-                _subjects.removeAll { it.id == subject.id }
+        if (toRemove.isNotEmpty()) {
+            subjectsChanged = true
+            for (i in toRemove.indices.reversed()) {
+                _subjects.removeAt(toRemove[i])
             }
         }
-        synchronized(lock) {
-            _categories.removeAll { it == category }
+        if (_categories.remove(category)) {
+            persistCategories()
         }
-        saveCategories()
-        saveSubjects()
+        if (subjectsChanged) persistSubjects()
     }
 
-    fun addSubject(name: String, grade: Double? = null, category: String = "") {
-        if (name.isNotBlank()) {
-            if (category.isNotBlank()) {
-                synchronized(lock) {
-                    if (!_categories.contains(category)) {
-                        _categories.add(category)
-                    }
-                }
-                saveCategories()
-            }
-            synchronized(lock) {
-                _subjects.add(Subject(name = name.trim(), grade = grade, category = category.trim()))
-            }
-            saveSubjects()
+    fun addSubject(name: String, grade: Double?, category: String) {
+        val n = name.trim()
+        if (n.isEmpty()) return
+        val c = category.trim()
+        if (c.isNotEmpty() && !_categories.contains(c)) {
+            _categories.add(c)
+            persistCategories()
         }
+        _subjects.add(Subject.create(n, grade, c))
+        persistSubjects()
     }
 
-    fun updateSubject(id: String, name: String, grade: Double? = null, category: String = "") {
-        if (name.isNotBlank()) {
-            if (category.isNotBlank()) {
-                synchronized(lock) {
-                    if (!_categories.contains(category)) {
-                        _categories.add(category)
-                    }
-                }
-                saveCategories()
-            }
-            synchronized(lock) {
-                val index = _subjects.indexOfFirst { it.id == id }
-                if (index != -1) {
-                    _subjects[index] = _subjects[index].copy(
-                        name = name.trim(), 
-                        grade = grade, 
-                        category = category.trim()
-                    )
-                }
-            }
-            saveSubjects()
+    fun updateSubject(id: String, name: String, grade: Double?, category: String) {
+        val n = name.trim()
+        if (n.isEmpty()) return
+        var idx = -1
+        for (i in _subjects.indices) {
+            if (_subjects[i].id == id) { idx = i; break }
         }
+        if (idx < 0) return
+        val c = category.trim()
+        if (c.isNotEmpty() && !_categories.contains(c)) {
+            _categories.add(c)
+            persistCategories()
+        }
+        val old = _subjects[idx]
+        _subjects[idx] = old.copy(name = n, grade = grade, category = c)
+        persistSubjects()
     }
 
     fun deleteSubject(id: String) {
-        synchronized(lock) {
-            _subjects.removeAll { it.id == id }
+        var idx = -1
+        for (i in _subjects.indices) {
+            if (_subjects[i].id == id) { idx = i; break }
         }
-        saveSubjects()
-    }
-
-    fun deleteAllSubjects() {
-        synchronized(lock) {
-            _subjects.clear()
-        }
-        saveSubjects()
-    }
-
-    fun getSubjectsByCategory(category: String): List<Subject> {
-        return synchronized(lock) {
-            if (category == "Sans catégorie") {
-                _subjects.filter { it.category.isEmpty() }
-            } else {
-                _subjects.filter { it.category == category }
-            }
-        }
-    }
-
-    fun getCategoryAverage(category: String): Double? {
-        val subjects = getSubjectsByCategory(category).filter { it.grade != null }
-        if (subjects.isEmpty()) return null
-        return subjects.map { it.grade!! }.average()
-    }
-
-    fun getCategoryTotal(category: String): Double? {
-        val subjects = getSubjectsByCategory(category).filter { it.grade != null }
-        if (subjects.isEmpty()) return null
-        return subjects.map { it.grade!! }.sum()
-    }
-
-    fun getCategoryCount(category: String): Int {
-        return getSubjectsByCategory(category).size
+        if (idx < 0) return
+        _subjects.removeAt(idx)
+        persistSubjects()
     }
 
     fun getAverage(): Double? {
-        val subjectsWithGrades = synchronized(lock) {
-            _subjects.filter { it.grade != null }
+        var sum = 0.0
+        var count = 0
+        val list = _subjects
+        val n = list.size
+        for (i in 0 until n) {
+            val g = list[i].grade
+            if (g != null) { sum += g; count++ }
         }
-        if (subjectsWithGrades.isEmpty()) return null
-        return subjectsWithGrades.map { it.grade!! }.average()
+        return if (count == 0) null else sum / count
     }
 
-    fun getSubjectCount(): Int = synchronized(lock) { _subjects.size }
+    fun dispose() {
+        collectorJob?.cancel()
+        collectorJob = null
+        scope.cancel()
+    }
 }

@@ -1,25 +1,19 @@
-# Keep our application classes
--keep class com.notesjojoh.mg.** { *; }
+-optimizationpasses 5
+-dontusemixedcaseclassnames
+-dontpreverify
 
-# Keep data classes for serialization
--keepclassmembers class com.notesjojoh.mg.data.** {
-    *;
+-keep class kotlin.Metadata { *; }
+-keepclassmembers class kotlin.Metadata {
+    public <methods>;
 }
+-dontwarn kotlin.**
+-dontwarn kotlinx.**
 
-# Keep Kotlin serialization
--keepattributes *Annotation*, InnerClasses
--dontnote kotlinx.serialization.**
--keepclassmembers class kotlinx.serialization.** {
-    *;
+-keepclassmembers class com.notesjojoh.mg.data.Subject { *; }
+
+-assumenosideeffects class android.util.Log {
+    public static *** d(...);
+    public static *** v(...);
+    public static *** i(...);
+    public static *** w(...);
 }
--keep class kotlinx.serialization.json.** { *; }
-
-# Keep Compose
--keep class androidx.compose.** { *; }
--keep class androidx.compose.material3.** { *; }
-
-# Keep Material Icons
--keep class androidx.compose.material.icons.** { *; }
-
-# Keep DataStore
--keep class androidx.datastore.** { *; }

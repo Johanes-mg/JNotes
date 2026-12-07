@@ -1,0 +1,2299 @@
+--- FICHIER : ./app/build.gradle.kts ---
+import java.util.Properties
+
+plugins {
+    alias(libs.plugins.android.application)
+    alias(libs.plugins.kotlin.compose)
+}
+
+val keystoreProps = Properties()
+val keystorePropsFile = rootProject.file("keystore.properties")
+if (keystorePropsFile.exists()) {
+    keystorePropsFile.inputStream().use { keystoreProps.load(it) }
+}
+
+android {
+    namespace = "com.notesjojoh.mg"
+    compileSdk = 37
+
+    defaultConfig {
+        applicationId = "com.notesjojoh.mg"
+        minSdk = 23
+        targetSdk = 37
+        versionCode = 4
+        versionName = "1.3.0"
+
+        resourceConfigurations += listOf("fr", "en")
+
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+    }
+
+    signingConfigs {
+        create("release") {
+            val sf = keystoreProps.getProperty("storeFile")
+            if (!sf.isNullOrBlank()) {
+                storeFile = rootProject.file(sf)
+                storePassword = keystoreProps.getProperty("storePassword")
+                keyAlias = keystoreProps.getProperty("keyAlias")
+                keyPassword = keystoreProps.getProperty("keyPassword")
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+                "proguard-rules.pro"
+            )
+            signingConfig = signingConfigs.getByName("release")
+        }
+        debug {
+            isMinifyEnabled = false
+            isDebuggable = true
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+
+    kotlin {
+        compilerOptions {
+            freeCompilerArgs.add("-Xjvm-default=all")
+        }
+    }
+
+    buildFeatures {
+        compose = true
+    }
+
+    dependenciesInfo {
+        includeInApk = false
+        includeInBundle = false
+    }
+
+    packaging {
+        resources {
+            excludes += "/META-INF/{AL2.0,LGPL2.1}"
+            excludes += "/META-INF/*.kotlin_module"
+            excludes += "DebugProbesKt.bin"
+            excludes += "kotlin-tooling-metadata.json"
+        }
+    }
+}
+
+dependencies {
+    implementation(platform(libs.androidx.compose.bom))
+    implementation(libs.androidx.activity.compose)
+    implementation(libs.androidx.compose.material3)
+    implementation(libs.androidx.compose.material.icons.core)
+    implementation(libs.androidx.compose.ui)
+    implementation(libs.androidx.compose.ui.graphics)
+    implementation(libs.androidx.compose.ui.tooling.preview)
+    implementation(libs.androidx.core.ktx)
+    implementation(libs.androidx.lifecycle.runtime.ktx)
+    implementation(libs.androidx.datastore.preferences)
+    implementation(libs.kotlinx.coroutines.android)
+
+    testImplementation(libs.junit)
+    androidTestImplementation(platform(libs.androidx.compose.bom))
+    androidTestImplementation(libs.androidx.compose.ui.test.junit4)
+    androidTestImplementation(libs.androidx.espresso.core)
+    androidTestImplementation(libs.androidx.junit)
+    debugImplementation(libs.androidx.compose.ui.test.manifest)
+    debugImplementation(libs.androidx.compose.ui.tooling)
+}
+
+
+--- FICHIER : ./app/proguard-rules.pro ---
+-optimizationpasses 5
+-dontusemixedcaseclassnames
+-dontpreverify
+
+-keep class kotlin.Metadata { *; }
+-keepclassmembers class kotlin.Metadata {
+    public <methods>;
+}
+-dontwarn kotlin.**
+-dontwarn kotlinx.**
+
+-keepclassmembers class com.notesjojoh.mg.data.Subject { *; }
+
+-assumenosideeffects class android.util.Log {
+    public static *** d(...);
+    public static *** v(...);
+    public static *** i(...);
+    public static *** w(...);
+}
+
+
+--- FICHIER : ./app/src/androidTest/java/com/notesjojoh/mg/ExampleInstrumentedTest.kt ---
+package com.notesjojoh.mg
+
+import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.ext.junit.runners.AndroidJUnit4
+
+import org.junit.Test
+import org.junit.runner.RunWith
+
+import org.junit.Assert.*
+
+/**
+ * Instrumented test, which will execute on an Android device.
+ *
+ * See [testing documentation](http://d.android.com/tools/testing).
+ */
+@RunWith(AndroidJUnit4::class)
+class ExampleInstrumentedTest {
+    @Test
+    fun useAppContext() {
+        // Context of the app under test.
+        val appContext = InstrumentationRegistry.getInstrumentation().targetContext
+        assertEquals("com.notesjojoh.mg", appContext.packageName)
+    }
+}
+
+--- FICHIER : ./app/src/main/AndroidManifest.xml ---
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <application
+        android:allowBackup="false"
+        android:icon="@mipmap/ic_launcher"
+        android:roundIcon="@mipmap/ic_launcher_round"
+        android:label="@string/app_name"
+        android:supportsRtl="true"
+        android:theme="@style/Theme.JNotes"
+        tools:targetApi="31">
+        <activity
+            android:name=".MainActivity"
+            android:exported="true"
+            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|uiMode"
+            android:theme="@style/Theme.JNotes">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+    </application>
+
+</manifest>
+
+
+--- FICHIER : ./app/src/main/java/com/notesjojoh/mg/data/SubjectCodec.kt ---
+package com.notesjojoh.mg.data
+
+object SubjectCodec {
+    private const val SEP = '\t'
+    private const val LINE = '\n'
+
+    fun encodeSubjects(subjects: List<Subject>): String {
+        if (subjects.isEmpty()) return ""
+        val sb = StringBuilder(subjects.size * 48)
+        val n = subjects.size
+        for (i in 0 until n) {
+            if (i > 0) sb.append(LINE)
+            val s = subjects[i]
+            appendEscaped(sb, s.id)
+            sb.append(SEP)
+            appendEscaped(sb, s.name)
+            sb.append(SEP)
+            if (s.grade != null) sb.append(s.grade) else sb.append('-')
+            sb.append(SEP)
+            appendEscaped(sb, s.category)
+        }
+        return sb.toString()
+    }
+
+    fun decodeSubjects(data: String): MutableList<Subject> {
+        val out = ArrayList<Subject>(16)
+        if (data.isEmpty()) return out
+        var start = 0
+        val len = data.length
+        while (start < len) {
+            var end = data.indexOf(LINE, start)
+            if (end < 0) end = len
+            if (end > start) {
+                val line = data.substring(start, end)
+                parseLine(line)?.let { out.add(it) }
+            }
+            start = end + 1
+        }
+        return out
+    }
+
+    fun encodeCategories(categories: List<String>): String {
+        if (categories.isEmpty()) return ""
+        val sb = StringBuilder(categories.size * 16)
+        for (i in categories.indices) {
+            if (i > 0) sb.append(LINE)
+            appendEscaped(sb, categories[i])
+        }
+        return sb.toString()
+    }
+
+    fun decodeCategories(data: String): MutableList<String> {
+        val out = ArrayList<String>(8)
+        if (data.isEmpty()) return out
+        var start = 0
+        val len = data.length
+        while (start < len) {
+            var end = data.indexOf(LINE, start)
+            if (end < 0) end = len
+            if (end > start) {
+                out.add(unescape(data, start, end))
+            }
+            start = end + 1
+        }
+        return out
+    }
+
+    private fun parseLine(line: String): Subject? {
+        var i = 0
+        val len = line.length
+        val p1 = nextSep(line, i)
+        if (p1 < 0) return null
+        i = p1 + 1
+        val p2 = nextSep(line, i)
+        if (p2 < 0) return null
+        i = p2 + 1
+        val p3 = nextSep(line, i)
+        if (p3 < 0) return null
+        val id = unescape(line, 0, p1)
+        val name = unescape(line, p1 + 1, p2)
+        val gradeStr = line.substring(p2 + 1, p3)
+        val grade = if (gradeStr == "-") null else gradeStr.toDoubleOrNull()
+        val category = unescape(line, p3 + 1, len)
+        if (id.isEmpty() || name.isEmpty()) return null
+        return Subject(id = id, name = name, grade = grade, category = category)
+    }
+
+    private fun nextSep(s: String, from: Int): Int {
+        val i = s.indexOf(SEP, from)
+        return i
+    }
+
+    private fun appendEscaped(sb: StringBuilder, value: String) {
+        val n = value.length
+        for (i in 0 until n) {
+            val c = value[i]
+            when (c) {
+                '\\' -> sb.append("\\\\")
+                '\n' -> sb.append("\\n")
+                '\t' -> sb.append("\\t")
+                else -> sb.append(c)
+            }
+        }
+    }
+
+    private fun unescape(s: String, start: Int, end: Int): String {
+        var i = start
+        var plain = true
+        while (i < end) {
+            if (s[i] == '\\') { plain = false; break }
+            i++
+        }
+        if (plain) return s.substring(start, end)
+        val sb = StringBuilder(end - start)
+        i = start
+        while (i < end) {
+            val c = s[i]
+            if (c == '\\' && i + 1 < end) {
+                when (s[i + 1]) {
+                    '\\' -> { sb.append('\\'); i += 2 }
+                    'n' -> { sb.append('\n'); i += 2 }
+                    't' -> { sb.append('\t'); i += 2 }
+                    else -> { sb.append(c); i++ }
+                }
+            } else {
+                sb.append(c); i++
+            }
+        }
+        return sb.toString()
+    }
+}
+
+
+--- FICHIER : ./app/src/main/java/com/notesjojoh/mg/data/SubjectJsonIo.kt ---
+package com.notesjojoh.mg.data
+
+import android.content.Context
+import android.net.Uri
+import android.os.Build
+import android.os.Environment
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+import java.io.FileOutputStream
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+object SubjectJsonIo {
+    fun buildDefaultFileName(nom: String, classe: String): String {
+        val cleanNom = sanitizeSegment(nom).ifBlank { "notes" }
+        val cleanClasse = sanitizeSegment(classe).ifBlank { "classe" }
+        val dateStr = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
+        return "${cleanNom}_${cleanClasse}_${dateStr}.json"
+    }
+
+    private fun sanitizeSegment(raw: String): String {
+        return raw.trim()
+            .replace(Regex("[^a-zA-Z0-9._-]+"), "_")
+            .replace(Regex("_+"), "_")
+            .trim('_')
+    }
+
+    fun exportToJson(
+        context: Context,
+        nom: String,
+        classe: String,
+        subjects: List<Subject>,
+        categories: List<String>
+    ): Result<String> {
+        return try {
+            val root = JSONObject().apply {
+                put("app", "JNotes")
+                put("nom", nom.trim())
+                put("classe", classe.trim())
+                put("exportedAt", SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", Locale.US).format(Date()))
+                put("categories", JSONArray(categories))
+                val arr = JSONArray()
+                for (s in subjects) {
+                    arr.put(
+                        JSONObject().apply {
+                            put("id", s.id)
+                            put("name", s.name)
+                            if (s.grade != null) put("grade", s.grade) else put("grade", JSONObject.NULL)
+                            put("category", s.category)
+                        }
+                    )
+                }
+                put("subjects", arr)
+            }
+            val fileName = buildDefaultFileName(nom, classe)
+            val jsonBytes = root.toString(2).toByteArray(Charsets.UTF_8)
+
+            val savedPath = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                val downloadsDir = context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS) ?: context.filesDir
+                val outFile = File(downloadsDir, fileName)
+                FileOutputStream(outFile).use { it.write(jsonBytes) }
+                outFile.absolutePath
+            } else {
+                @Suppress("DEPRECATION")
+                val downloadsDir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
+                if (!downloadsDir.exists()) downloadsDir.mkdirs()
+                val outFile = File(downloadsDir, fileName)
+                FileOutputStream(outFile).use { it.write(jsonBytes) }
+                outFile.absolutePath
+            }
+            Result.success(savedPath)
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    data class ImportedPayload(
+        val subjects: List<Subject>,
+        val categories: List<String>
+    )
+
+    fun importFromJsonUri(context: Context, uri: Uri): Result<ImportedPayload> {
+        return try {
+            val text = context.contentResolver.openInputStream(uri)?.use { stream ->
+                stream.bufferedReader(Charsets.UTF_8).readText()
+            } ?: return Result.failure(IllegalStateException("Fichier illisible"))
+
+            val root = JSONObject(text)
+            val parsedCategories = ArrayList<String>()
+            val catArr = root.optJSONArray("categories")
+            if (catArr != null) {
+                for (i in 0 until catArr.length()) {
+                    val c = catArr.optString(i, "").trim()
+                    if (c.isNotEmpty() && !parsedCategories.contains(c)) {
+                        parsedCategories.add(c)
+                    }
+                }
+            }
+
+            val parsedSubjects = ArrayList<Subject>()
+            val subArr = root.optJSONArray("subjects")
+            if (subArr != null) {
+                for (i in 0 until subArr.length()) {
+                    val obj = subArr.optJSONObject(i) ?: continue
+                    val name = obj.optString("name", "").trim()
+                    if (name.isEmpty()) continue
+                    val idRaw = obj.optString("id", "").trim()
+                    val id = if (idRaw.isNotEmpty()) idRaw else Subject.newId()
+                    val grade = if (obj.isNull("grade") || !obj.has("grade")) {
+                        null
+                    } else {
+                        obj.optDouble("grade", Double.NaN).takeIf { !it.isNaN() }
+                    }
+                    val category = obj.optString("category", "").trim()
+                    if (category.isNotEmpty() && !parsedCategories.contains(category)) {
+                        parsedCategories.add(category)
+                    }
+                    parsedSubjects.add(
+                        Subject(
+                            id = id,
+                            name = name,
+                            grade = grade,
+                            category = category
+                        )
+                    )
+                }
+            }
+
+            Result.success(ImportedPayload(subjects = parsedSubjects, categories = parsedCategories))
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+}
+
+
+--- FICHIER : ./app/src/main/java/com/notesjojoh/mg/data/Subject.kt ---
+package com.notesjojoh.mg.data
+
+data class Subject(
+    val id: String,
+    val name: String,
+    val grade: Double?,
+    val category: String
+) {
+    companion object {
+        fun create(name: String, grade: Double?, category: String): Subject =
+            Subject(
+                id = newId(),
+                name = name,
+                grade = grade,
+                category = category
+            )
+
+        fun newId(): String {
+            val src = java.lang.Long.toHexString(System.nanoTime())
+            val mix = java.lang.Long.toHexString(System.currentTimeMillis())
+            return src + mix
+        }
+    }
+}
+
+
+--- FICHIER : ./app/src/main/java/com/notesjojoh/mg/data/SubjectRepository.kt ---
+package com.notesjojoh.mg.data
+
+import android.content.Context
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.snapshots.SnapshotStateList
+import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.preferencesDataStore
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.launch
+
+private val Context.dataStore by preferencesDataStore(name = "jnotes")
+
+class SubjectRepository(context: Context) {
+    private val appContext = context.applicationContext
+
+    private val KEY_SUBJECTS = stringPreferencesKey("subjects_v2")
+    private val KEY_CATEGORIES = stringPreferencesKey("categories_v2")
+
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private var collectorJob: Job? = null
+
+    private val _subjects = mutableStateListOf<Subject>()
+    val subjects: SnapshotStateList<Subject> = _subjects
+
+    private val _categories = mutableStateListOf<String>()
+    val categories: SnapshotStateList<String> = _categories
+
+    private var lastSubjectsEncoded: String = ""
+    private var lastCategoriesEncoded: String = ""
+
+    init {
+        startCollecting()
+    }
+
+    private fun startCollecting() {
+        collectorJob?.cancel()
+        collectorJob = scope.launch {
+            appContext.dataStore.data
+                .catch { }
+                .collect { prefs ->
+                    val subjectsRaw = prefs[KEY_SUBJECTS] ?: ""
+                    if (subjectsRaw != lastSubjectsEncoded) {
+                        lastSubjectsEncoded = subjectsRaw
+                        val decoded = SubjectCodec.decodeSubjects(subjectsRaw)
+                        applySubjects(decoded)
+                    }
+                    val catsRaw = prefs[KEY_CATEGORIES] ?: ""
+                    if (catsRaw != lastCategoriesEncoded) {
+                        lastCategoriesEncoded = catsRaw
+                        val decoded = SubjectCodec.decodeCategories(catsRaw)
+                        applyCategories(decoded)
+                    }
+                }
+        }
+    }
+
+    private fun applySubjects(list: List<Subject>) {
+        val current = _subjects
+        if (current.size == list.size) {
+            var same = true
+            for (i in current.indices) {
+                if (current[i] != list[i]) { same = false; break }
+            }
+            if (same) return
+        }
+        current.clear()
+        current.addAll(list)
+    }
+
+    private fun applyCategories(list: List<String>) {
+        val current = _categories
+        if (current.size == list.size) {
+            var same = true
+            for (i in current.indices) {
+                if (current[i] != list[i]) { same = false; break }
+            }
+            if (same) return
+        }
+        current.clear()
+        current.addAll(list)
+    }
+
+    private fun persistSubjects() {
+        val snapshot = ArrayList<Subject>(_subjects.size)
+        snapshot.addAll(_subjects)
+        scope.launch {
+            val encoded = SubjectCodec.encodeSubjects(snapshot)
+            lastSubjectsEncoded = encoded
+            appContext.dataStore.edit { it[KEY_SUBJECTS] = encoded }
+        }
+    }
+
+    private fun persistCategories() {
+        val snapshot = ArrayList<String>(_categories.size)
+        snapshot.addAll(_categories)
+        scope.launch {
+            val encoded = SubjectCodec.encodeCategories(snapshot)
+            lastCategoriesEncoded = encoded
+            appContext.dataStore.edit { it[KEY_CATEGORIES] = encoded }
+        }
+    }
+
+    fun replaceAllData(newSubjects: List<Subject>, newCategories: List<String>) {
+        _categories.clear()
+        for (c in newCategories) {
+            val trimmed = c.trim()
+            if (trimmed.isNotEmpty() && !_categories.contains(trimmed)) {
+                _categories.add(trimmed)
+            }
+        }
+        _subjects.clear()
+        for (s in newSubjects) {
+            if (s.category.isNotEmpty() && !_categories.contains(s.category)) {
+                _categories.add(s.category)
+            }
+            _subjects.add(s)
+        }
+        persistCategories()
+        persistSubjects()
+    }
+
+    fun addCategory(category: String) {
+        val trimmed = category.trim()
+        if (trimmed.isEmpty()) return
+        if (_categories.contains(trimmed)) return
+        _categories.add(trimmed)
+        persistCategories()
+    }
+
+    fun deleteCategory(category: String) {
+        var subjectsChanged = false
+        val toRemove = ArrayList<Int>(8)
+        for (i in _subjects.indices) {
+            if (_subjects[i].category == category) toRemove.add(i)
+        }
+        if (toRemove.isNotEmpty()) {
+            subjectsChanged = true
+            for (i in toRemove.indices.reversed()) {
+                _subjects.removeAt(toRemove[i])
+            }
+        }
+        if (_categories.remove(category)) {
+            persistCategories()
+        }
+        if (subjectsChanged) persistSubjects()
+    }
+
+    fun addSubject(name: String, grade: Double?, category: String) {
+        val n = name.trim()
+        if (n.isEmpty()) return
+        val c = category.trim()
+        if (c.isNotEmpty() && !_categories.contains(c)) {
+            _categories.add(c)
+            persistCategories()
+        }
+        _subjects.add(Subject.create(n, grade, c))
+        persistSubjects()
+    }
+
+    fun updateSubject(id: String, name: String, grade: Double?, category: String) {
+        val n = name.trim()
+        if (n.isEmpty()) return
+        var idx = -1
+        for (i in _subjects.indices) {
+            if (_subjects[i].id == id) { idx = i; break }
+        }
+        if (idx < 0) return
+        val c = category.trim()
+        if (c.isNotEmpty() && !_categories.contains(c)) {
+            _categories.add(c)
+            persistCategories()
+        }
+        val old = _subjects[idx]
+        _subjects[idx] = old.copy(name = n, grade = grade, category = c)
+        persistSubjects()
+    }
+
+    fun deleteSubject(id: String) {
+        var idx = -1
+        for (i in _subjects.indices) {
+            if (_subjects[i].id == id) { idx = i; break }
+        }
+        if (idx < 0) return
+        _subjects.removeAt(idx)
+        persistSubjects()
+    }
+
+    fun getAverage(): Double? {
+        var sum = 0.0
+        var count = 0
+        val list = _subjects
+        val n = list.size
+        for (i in 0 until n) {
+            val g = list[i].grade
+            if (g != null) { sum += g; count++ }
+        }
+        return if (count == 0) null else sum / count
+    }
+
+    fun dispose() {
+        collectorJob?.cancel()
+        collectorJob = null
+        scope.cancel()
+    }
+}
+
+
+--- FICHIER : ./app/src/main/java/com/notesjojoh/mg/MainActivity.kt ---
+package com.notesjojoh.mg
+
+import android.content.ComponentCallbacks2
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import com.notesjojoh.mg.data.SubjectRepository
+import com.notesjojoh.mg.ui.screens.SubjectListScreen
+import com.notesjojoh.mg.ui.theme.JNotesTheme
+
+class MainActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+        setContent {
+            JNotesTheme {
+                AppRoot()
+            }
+        }
+    }
+
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        if (level >= ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN) {
+            println("JNotes: trim memory $level")
+        }
+    }
+}
+
+@Composable
+private fun AppRoot() {
+    val context = LocalContext.current
+    val repository = remember(context) { SubjectRepository(context.applicationContext) }
+    DisposableEffect(repository) {
+        onDispose { repository.dispose() }
+    }
+    Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+        SubjectListScreen(repository = repository)
+    }
+}
+
+
+--- FICHIER : ./app/src/main/java/com/notesjojoh/mg/ui/screens/AverageCard.kt ---
+package com.notesjojoh.mg.ui.screens
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+
+@Composable
+fun AverageCard(average: Double?) {
+    val avgText = remember(average) { formatGradeSur20(average) }
+    val avgTint = remember(average) { gradeColor(average) }
+    Card(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 4.dp)
+            .height(85.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
+        elevation = CardDefaults.cardElevation(defaultElevation = 4.dp)
+    ) {
+        Box(modifier = Modifier.fillMaxWidth().height(85.dp)) {
+            Column(
+                modifier = Modifier.fillMaxWidth().padding(12.dp).align(Alignment.Center),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center
+            ) {
+                Text(
+                    text = "Moyenne générale",
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = MaterialTheme.colorScheme.onPrimaryContainer
+                )
+                Text(
+                    text = avgText,
+                    fontSize = 24.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = avgTint
+                )
+            }
+            Text(
+                text = "©Johanes-mg",
+                fontSize = 10.sp,
+                color = Color.Gray,
+                modifier = Modifier.align(Alignment.BottomStart).padding(start = 12.dp, bottom = 6.dp)
+            )
+        }
+    }
+}
+
+
+--- FICHIER : ./app/src/main/java/com/notesjojoh/mg/ui/screens/dialogs/AddSubjectDialog.kt ---
+package com.notesjojoh.mg.ui.screens.dialogs
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExposedDropdownMenuBox
+import androidx.compose.material3.ExposedDropdownMenuDefaults
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun AddSubjectDialog(
+    categories: List<String>,
+    initialCategory: String = "",
+    onDismiss: () -> Unit,
+    onConfirm: (String, Double?, String) -> Unit
+) {
+    var name by remember { mutableStateOf("") }
+    var gradeText by remember { mutableStateOf("") }
+    var categoryText by remember(initialCategory) { mutableStateOf(initialCategory) }
+    var dropdownExpanded by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 24.dp)
+        ) {
+            Text(
+                text = "Ajouter une matière",
+                style = MaterialTheme.typography.titleLarge,
+                modifier = Modifier.padding(bottom = 12.dp)
+            )
+            OutlinedTextField(
+                value = name,
+                onValueChange = { name = it; error = null },
+                label = { Text("Nom de la matière") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+                isError = error != null && name.isBlank()
+            )
+            OutlinedTextField(
+                value = gradeText,
+                onValueChange = { gradeText = it.replace(',', '.'); error = null },
+                label = { Text("Note (0-20)") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth().padding(top = 8.dp)
+            )
+            ExposedDropdownMenuBox(
+                expanded = dropdownExpanded,
+                onExpandedChange = { dropdownExpanded = !dropdownExpanded },
+                modifier = Modifier.fillMaxWidth().padding(top = 8.dp)
+            ) {
+                OutlinedTextField(
+                    value = categoryText,
+                    onValueChange = { categoryText = it; error = null },
+                    label = { Text("Catégorie") },
+                    placeholder = {
+                        if (initialCategory.isNotBlank()) {
+                            Text(initialCategory)
+                        }
+                    },
+                    trailingIcon = {
+                        ExposedDropdownMenuDefaults.TrailingIcon(expanded = dropdownExpanded)
+                    },
+                    singleLine = true,
+                    modifier = Modifier
+                        .menuAnchor(androidx.compose.material3.ExposedDropdownMenuAnchorType.PrimaryEditable, enabled = true)
+                        .fillMaxWidth()
+                )
+                ExposedDropdownMenu(
+                    expanded = dropdownExpanded,
+                    onDismissRequest = { dropdownExpanded = false }
+                ) {
+                    DropdownMenuItem(
+                        text = { Text("Aucune (Sans catégorie)") },
+                        onClick = {
+                            categoryText = ""
+                            dropdownExpanded = false
+                            error = null
+                        }
+                    )
+                    categories.forEach { cat ->
+                        DropdownMenuItem(
+                            text = { Text(cat) },
+                            onClick = {
+                                categoryText = cat
+                                dropdownExpanded = false
+                                error = null
+                            }
+                        )
+                    }
+                }
+            }
+            if (error != null) {
+                Text(
+                    text = error!!,
+                    color = MaterialTheme.colorScheme.error,
+                    fontSize = 14.sp,
+                    modifier = Modifier.padding(top = 4.dp)
+                )
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(top = 14.dp),
+                horizontalArrangement = Arrangement.End
+            ) {
+                TextButton(onClick = {
+                    val trimmedName = name.trim()
+                    if (trimmedName.isEmpty()) { error = "Veuillez entrer un nom"; return@TextButton }
+                    val grade: Double? = if (gradeText.isBlank()) null else gradeText.toDoubleOrNull()
+                    if (gradeText.isNotBlank() && grade == null) { error = "Note invalide"; return@TextButton }
+                    if (grade != null && (grade < 0.0 || grade > 20.0)) { error = "La note doit être entre 0 et 20"; return@TextButton }
+                    onConfirm(trimmedName, grade, categoryText.trim())
+                }) { Text("OK") }
+            }
+        }
+    }
+}
+
+
+--- FICHIER : ./app/src/main/java/com/notesjojoh/mg/ui/screens/dialogs/CategoryManagerDialog.kt ---
+package com.notesjojoh.mg.ui.screens.dialogs
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun CategoryManagerDialog(
+    categories: List<String>,
+    onDismiss: () -> Unit,
+    onAddCategory: (String) -> Unit,
+    onDeleteCategory: (String) -> Unit
+) {
+    var newName by remember { mutableStateOf("") }
+    var error by remember { mutableStateOf<String?>(null) }
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(430.dp)
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 20.dp)
+        ) {
+            Text(
+                text = "Gérer les catégories",
+                style = MaterialTheme.typography.titleLarge,
+                modifier = Modifier.padding(bottom = 10.dp)
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                OutlinedTextField(
+                    value = newName,
+                    onValueChange = { newName = it; error = null },
+                    label = { Text("Nouvelle catégorie") },
+                    singleLine = true,
+                    modifier = Modifier.weight(1f),
+                    isError = error != null
+                )
+                TextButton(onClick = {
+                    val trimmed = newName.trim()
+                    when {
+                        trimmed.isEmpty() -> error = "Nom vide"
+                        categories.contains(trimmed) -> error = "Catégorie existante"
+                        else -> {
+                            onAddCategory(trimmed)
+                            newName = ""
+                            error = null
+                        }
+                    }
+                }) { Text("Ajouter") }
+            }
+            if (error != null) {
+                Text(
+                    text = error!!,
+                    color = MaterialTheme.colorScheme.error,
+                    fontSize = 14.sp,
+                    modifier = Modifier.padding(top = 4.dp)
+                )
+            }
+            Spacer(modifier = Modifier.height(8.dp))
+            HorizontalDivider()
+            Spacer(modifier = Modifier.height(8.dp))
+            if (categories.isEmpty()) {
+                Text(
+                    text = "Aucune catégorie",
+                    color = Color.Gray,
+                    modifier = Modifier.padding(16.dp)
+                )
+            } else {
+                Text(
+                    text = "Catégories existantes",
+                    fontSize = 14.sp,
+                    modifier = Modifier.padding(bottom = 8.dp)
+                )
+                LazyColumn(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                    items(categories, key = { it }) { category ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(text = category, fontSize = 16.sp)
+                            IconButton(
+                                onClick = { onDeleteCategory(category) },
+                                modifier = Modifier.size(32.dp)
+                            ) {
+                                Icon(
+                                    Icons.Default.Delete,
+                                    contentDescription = "Supprimer",
+                                    tint = MaterialTheme.colorScheme.error,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                        }
+                        HorizontalDivider()
+                    }
+                }
+            }
+        }
+    }
+}
+
+
+--- FICHIER : ./app/src/main/java/com/notesjojoh/mg/ui/screens/dialogs/EditSubjectDialog.kt ---
+package com.notesjojoh.mg.ui.screens.dialogs
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExposedDropdownMenuBox
+import androidx.compose.material3.ExposedDropdownMenuDefaults
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.notesjojoh.mg.model.Subject
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun EditSubjectDialog(
+    subject: Subject,
+    categories: List<String>,
+    onDismiss: () -> Unit,
+    onConfirm: (String, Double?, String) -> Unit
+) {
+    var name by remember(subject.id) { mutableStateOf(subject.name) }
+    var gradeText by remember(subject.id) { mutableStateOf(subject.grade?.toString() ?: "") }
+    var categoryText by remember(subject.id) { mutableStateOf(subject.category) }
+    var dropdownExpanded by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 24.dp)
+        ) {
+            Text(
+                text = "Modifier la matière",
+                style = MaterialTheme.typography.titleLarge,
+                modifier = Modifier.padding(bottom = 12.dp)
+            )
+            OutlinedTextField(
+                value = name,
+                onValueChange = { name = it; error = null },
+                label = { Text("Nom de la matière") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+                isError = error != null && name.isBlank()
+            )
+            OutlinedTextField(
+                value = gradeText,
+                onValueChange = { gradeText = it.replace(',', '.'); error = null },
+                label = { Text("Note (0-20)") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth().padding(top = 8.dp)
+            )
+            ExposedDropdownMenuBox(
+                expanded = dropdownExpanded,
+                onExpandedChange = { dropdownExpanded = !dropdownExpanded },
+                modifier = Modifier.fillMaxWidth().padding(top = 8.dp)
+            ) {
+                OutlinedTextField(
+                    value = categoryText,
+                    onValueChange = { categoryText = it; error = null },
+                    label = { Text("Catégorie") },
+                    trailingIcon = {
+                        ExposedDropdownMenuDefaults.TrailingIcon(expanded = dropdownExpanded)
+                    },
+                    singleLine = true,
+                    modifier = Modifier
+                        .menuAnchor(androidx.compose.material3.ExposedDropdownMenuAnchorType.PrimaryEditable, enabled = true)
+                        .fillMaxWidth()
+                )
+                ExposedDropdownMenu(
+                    expanded = dropdownExpanded,
+                    onDismissRequest = { dropdownExpanded = false }
+                ) {
+                    DropdownMenuItem(
+                        text = { Text("Aucune (Sans catégorie)") },
+                        onClick = {
+                            categoryText = ""
+                            dropdownExpanded = false
+                            error = null
+                        }
+                    )
+                    categories.forEach { cat ->
+                        DropdownMenuItem(
+                            text = { Text(cat) },
+                            onClick = {
+                                categoryText = cat
+                                dropdownExpanded = false
+                                error = null
+                            }
+                        )
+                    }
+                }
+            }
+            if (error != null) {
+                Text(
+                    text = error!!,
+                    color = MaterialTheme.colorScheme.error,
+                    fontSize = 14.sp,
+                    modifier = Modifier.padding(top = 4.dp)
+                )
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(top = 14.dp),
+                horizontalArrangement = Arrangement.End
+            ) {
+                TextButton(onClick = {
+                    val trimmedName = name.trim()
+                    if (trimmedName.isEmpty()) { error = "Veuillez entrer un nom"; return@TextButton }
+                    val grade: Double? = if (gradeText.isBlank()) null else gradeText.toDoubleOrNull()
+                    if (gradeText.isNotBlank() && grade == null) { error = "Note invalide"; return@TextButton }
+                    if (grade != null && (grade < 0.0 || grade > 20.0)) { error = "La note doit être entre 0 et 20"; return@TextButton }
+                    onConfirm(trimmedName, grade, categoryText.trim())
+                }) { Text("OK") }
+            }
+        }
+    }
+}
+
+
+--- FICHIER : ./app/src/main/java/com/notesjojoh/mg/ui/screens/dialogs/ExportJsonBottomSheet.kt ---
+package com.notesjojoh.mg.ui.screens.dialogs
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.notesjojoh.mg.data.SubjectJsonIo
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun ExportJsonBottomSheet(
+    onDismiss: () -> Unit,
+    onConfirmExport: (String, String) -> Unit
+) {
+    var nom by remember { mutableStateOf("") }
+    var classe by remember { mutableStateOf("") }
+    var error by remember { mutableStateOf<String?>(null) }
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val previewName = remember(nom, classe) { SubjectJsonIo.buildDefaultFileName(nom, classe) }
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Text(
+                text = "Exporter en JSON",
+                style = MaterialTheme.typography.titleLarge
+            )
+            OutlinedTextField(
+                value = nom,
+                onValueChange = { nom = it; error = null },
+                label = { Text("Nom") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth()
+            )
+            OutlinedTextField(
+                value = classe,
+                onValueChange = { classe = it; error = null },
+                label = { Text("Classe") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth()
+            )
+            Text(
+                text = "Fichier : $previewName",
+                fontSize = 12.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            if (error != null) {
+                Text(
+                    text = error!!,
+                    color = MaterialTheme.colorScheme.error,
+                    fontSize = 14.sp
+                )
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
+                horizontalArrangement = Arrangement.End
+            ) {
+                TextButton(
+                    onClick = {
+                        if (nom.isBlank() && classe.isBlank()) {
+                            error = "Indiquez au moins le nom ou la classe"
+                            return@TextButton
+                        }
+                        onConfirmExport(nom.trim(), classe.trim())
+                    }
+                ) {
+                    Text("Exporter")
+                }
+            }
+        }
+    }
+}
+
+
+--- FICHIER : ./app/src/main/java/com/notesjojoh/mg/ui/screens/GradeFormat.kt ---
+package com.notesjojoh.mg.ui.screens
+
+import androidx.compose.ui.graphics.Color
+import com.notesjojoh.mg.ui.theme.GradeGreen
+import com.notesjojoh.mg.ui.theme.GradeOrange
+import com.notesjojoh.mg.ui.theme.GradeRed
+import com.notesjojoh.mg.ui.theme.MutedText
+
+fun formatGrade(grade: Double?): String {
+    if (grade == null) return "-"
+    val scaled = (grade * 100.0 + 0.5).toInt()
+    val intPart = scaled / 100
+    val frac = scaled % 100
+    if (frac == 0) return intPart.toString()
+    return if (frac < 10) "$intPart,0$frac" else "$intPart,$frac"
+}
+
+fun formatGradeSur20(grade: Double?): String =
+    if (grade == null) "- / 20" else "${formatGrade(grade)} / 20"
+
+fun gradeColor(grade: Double?): Color {
+    if (grade == null) return MutedText
+    return when {
+        grade < 5.0 -> GradeRed
+        grade < 10.0 -> GradeOrange
+        else -> GradeGreen
+    }
+}
+
+
+--- FICHIER : ./app/src/main/java/com/notesjojoh/mg/ui/screens/SubjectItem.kt ---
+package com.notesjojoh.mg.ui.screens
+
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.notesjojoh.mg.data.Subject
+
+@Composable
+fun SubjectItem(
+    subject: Subject,
+    onEdit: (Subject) -> Unit,
+    onDelete: (String) -> Unit
+) {
+    val gradeText = remember(subject.grade) { formatGrade(subject.grade) }
+    val gradeTint = remember(subject.grade) { gradeColor(subject.grade) }
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable { onEdit(subject) }
+            .padding(horizontal = 32.dp, vertical = 8.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = subject.name,
+            fontWeight = FontWeight.Medium,
+            fontSize = 15.sp,
+            color = MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.weight(1f)
+        )
+        Text(
+            text = "$gradeText / 20",
+            fontSize = 15.sp,
+            color = gradeTint,
+            fontWeight = FontWeight.Bold,
+            modifier = Modifier.padding(end = 8.dp)
+        )
+        IconButton(
+            onClick = { onDelete(subject.id) },
+            modifier = Modifier.size(32.dp)
+        ) {
+            Icon(
+                Icons.Default.Delete,
+                contentDescription = "Supprimer",
+                tint = MaterialTheme.colorScheme.error,
+                modifier = Modifier.size(18.dp)
+            )
+        }
+    }
+}
+
+
+--- FICHIER : ./app/src/main/java/com/notesjojoh/mg/ui/screens/SubjectListScreen.kt ---
+package com.notesjojoh.mg.ui.screens
+
+import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SmallFloatingActionButton
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.notesjojoh.mg.data.SubjectJsonIo
+import com.notesjojoh.mg.data.SubjectRepository
+import com.notesjojoh.mg.model.Subject
+import com.notesjojoh.mg.ui.screens.dialogs.AddSubjectDialog
+import com.notesjojoh.mg.ui.screens.dialogs.CategoryManagerDialog
+import com.notesjojoh.mg.ui.screens.dialogs.EditSubjectDialog
+import com.notesjojoh.mg.ui.screens.dialogs.ExportJsonBottomSheet
+
+private const val SANS_CATEGORIE = ""
+
+private data class CategoryGroup(
+    val name: String,
+    val displayName: String,
+    val subjects: List<Subject>,
+    val average: Double?
+)
+
+private enum class LucideFabIcon {
+    ADD_SUBJECT,
+    CATEGORIES,
+    IMPORT_JSON,
+    EXPORT_JSON
+}
+
+@Composable
+fun SubjectListScreen(repository: SubjectRepository) {
+    val context = LocalContext.current
+    var fabMenuExpanded by remember { mutableStateOf(false) }
+    var showAdd by remember { mutableStateOf(false) }
+    var showCategories by remember { mutableStateOf(false) }
+    var showExportSheet by remember { mutableStateOf(false) }
+    var editing by remember { mutableStateOf<Subject?>(null) }
+    var lastSelectedCategory by rememberSaveable { mutableStateOf("") }
+
+    val subjects = repository.subjects
+    val categories = repository.categories
+
+    val importLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            SubjectJsonIo.importFromJsonUri(context, uri)
+                .onSuccess { payload ->
+                    repository.replaceAllData(payload.subjects, payload.categories)
+                    lastSelectedCategory = payload.categories.firstOrNull().orEmpty()
+                    Toast.makeText(context, "Import JSON réussi", Toast.LENGTH_SHORT).show()
+                }
+                .onFailure { err ->
+                    Toast.makeText(context, "Erreur import : ${err.message}", Toast.LENGTH_LONG).show()
+                }
+        }
+    }
+
+    val groups by remember {
+        derivedStateOf { computeGroups(subjects, categories) }
+    }
+    val generalAverage by remember {
+        derivedStateOf { computeAverage(subjects) }
+    }
+
+    val onEdit: (Subject) -> Unit = remember {
+        { s: Subject -> editing = s }
+    }
+    val onDelete: (String) -> Unit = remember(repository) {
+        { id: String -> repository.deleteSubject(id) }
+    }
+
+    Scaffold(modifier = Modifier.fillMaxSize()) { padding ->
+        Box(modifier = Modifier.fillMaxSize().padding(padding)) {
+            Column(modifier = Modifier.fillMaxSize().padding(horizontal = 4.dp).padding(bottom = 16.dp)) {
+                if (groups.isEmpty()) {
+                    Box(
+                        modifier = Modifier.fillMaxSize().weight(1f),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = "Encore vide.",
+                            fontSize = 20.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            fontWeight = FontWeight.Medium
+                        )
+                    }
+                } else {
+                    LazyColumn(modifier = Modifier.fillMaxSize().weight(1f)) {
+                        groups.forEach { group ->
+                            item(key = "header_" + group.displayName) {
+                                CategoryHeader(group.displayName, group.average)
+                            }
+                            val subList = group.subjects
+                            for (s in subList) {
+                                item(key = s.id) {
+                                    SubjectItem(
+                                        subject = s,
+                                        onEdit = onEdit,
+                                        onDelete = onDelete
+                                    )
+                                }
+                            }
+                            item(key = "divider_" + group.displayName) {
+                                HorizontalDivider(
+                                    modifier = Modifier.padding(horizontal = 16.dp),
+                                    color = Color.LightGray.copy(alpha = 0.5f)
+                                )
+                            }
+                        }
+                    }
+                }
+                AverageCard(generalAverage)
+                Spacer(modifier = Modifier.height(8.dp))
+            }
+
+            if (fabMenuExpanded) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null
+                        ) { fabMenuExpanded = false }
+                )
+            }
+
+            Column(
+                modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp),
+                horizontalAlignment = Alignment.End,
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                AnimatedVisibility(
+                    visible = fabMenuExpanded,
+                    enter = fadeIn() + slideInVertically { it / 2 },
+                    exit = fadeOut() + slideOutVertically { it / 2 }
+                ) {
+                    Column(
+                        horizontalAlignment = Alignment.End,
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        SmartFabActionItem(
+                            label = "Exporter JSON",
+                            iconType = LucideFabIcon.EXPORT_JSON,
+                            containerColor = Color(0xFF3949AB),
+                            onClick = {
+                                fabMenuExpanded = false
+                                showExportSheet = true
+                            }
+                        )
+                        SmartFabActionItem(
+                            label = "Importer JSON",
+                            iconType = LucideFabIcon.IMPORT_JSON,
+                            containerColor = Color(0xFF00897B),
+                            onClick = {
+                                fabMenuExpanded = false
+                                importLauncher.launch(arrayOf("application/json", "text/json", "application/octet-stream", "*/*"))
+                            }
+                        )
+                        SmartFabActionItem(
+                            label = "Catégories",
+                            iconType = LucideFabIcon.CATEGORIES,
+                            containerColor = Color(0xFF00BCD4),
+                            onClick = {
+                                fabMenuExpanded = false
+                                showCategories = true
+                            }
+                        )
+                        SmartFabActionItem(
+                            label = "Ajouter matière",
+                            iconType = LucideFabIcon.ADD_SUBJECT,
+                            containerColor = MaterialTheme.colorScheme.secondary,
+                            onClick = {
+                                fabMenuExpanded = false
+                                showAdd = true
+                            }
+                        )
+                    }
+                }
+
+                FloatingActionButton(
+                    onClick = { fabMenuExpanded = !fabMenuExpanded },
+                    containerColor = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(56.dp)
+                ) {
+                    Icon(
+                        imageVector = if (fabMenuExpanded) Icons.Default.Close else Icons.Default.Add,
+                        contentDescription = "Actions",
+                        modifier = Modifier.size(28.dp)
+                    )
+                }
+            }
+
+            if (showAdd) {
+                AddSubjectDialog(
+                    categories = categories,
+                    initialCategory = lastSelectedCategory,
+                    onDismiss = { showAdd = false },
+                    onConfirm = { name, grade, category ->
+                        lastSelectedCategory = category
+                        repository.addSubject(name, grade, category)
+                        showAdd = false
+                    }
+                )
+            }
+            if (showCategories) {
+                CategoryManagerDialog(
+                    categories = categories,
+                    onDismiss = { showCategories = false },
+                    onAddCategory = { repository.addCategory(it) },
+                    onDeleteCategory = { repository.deleteCategory(it) }
+                )
+            }
+            if (showExportSheet) {
+                ExportJsonBottomSheet(
+                    onDismiss = { showExportSheet = false },
+                    onConfirmExport = { nom, classe ->
+                        SubjectJsonIo.exportToJson(
+                            context = context,
+                            nom = nom,
+                            classe = classe,
+                            subjects = subjects.toList(),
+                            categories = categories.toList()
+                        ).onSuccess { savedPath ->
+                            showExportSheet = false
+                            Toast.makeText(context, "Exporté : $savedPath", Toast.LENGTH_LONG).show()
+                        }.onFailure { err ->
+                            Toast.makeText(context, "Erreur export : ${err.message}", Toast.LENGTH_LONG).show()
+                        }
+                    }
+                )
+            }
+            editing?.let { subject ->
+                EditSubjectDialog(
+                    subject = subject,
+                    categories = categories,
+                    onDismiss = { editing = null },
+                    onConfirm = { name, grade, category ->
+                        repository.updateSubject(subject.id, name, grade, category)
+                        editing = null
+                    }
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun SmartFabActionItem(
+    label: String,
+    iconType: LucideFabIcon,
+    containerColor: Color,
+    onClick: () -> Unit
+) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Surface(
+            shape = RoundedCornerShape(8.dp),
+            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            shadowElevation = 2.dp
+        ) {
+            Text(
+                text = label,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Medium,
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+            )
+        }
+        SmallFloatingActionButton(
+            onClick = onClick,
+            shape = RoundedCornerShape(10.dp),
+            containerColor = containerColor,
+            contentColor = Color.White,
+            modifier = Modifier.size(44.dp)
+        ) {
+            LucideActionIcon(iconType = iconType, taille = 20.dp, couleur = Color.White)
+        }
+    }
+}
+
+@Composable
+private fun LucideActionIcon(
+    iconType: LucideFabIcon,
+    taille: Dp,
+    couleur: Color
+) {
+    Canvas(modifier = Modifier.size(taille)) {
+        val u = size.width / 24f
+        val stroke = Stroke(width = 2f * u, cap = StrokeCap.Round, join = StrokeJoin.Round)
+        when (iconType) {
+            LucideFabIcon.ADD_SUBJECT -> {
+                drawLine(couleur, Offset(12f * u, 5f * u), Offset(12f * u, 19f * u), 2f * u, StrokeCap.Round)
+                drawLine(couleur, Offset(5f * u, 12f * u), Offset(19f * u, 12f * u), 2f * u, StrokeCap.Round)
+            }
+            LucideFabIcon.CATEGORIES -> {
+                val folder = Path().apply {
+                    moveTo(20f * u, 20f * u)
+                    lineTo(4f * u, 20f * u)
+                    cubicTo(2.9f * u, 20f * u, 2f * u, 19.1f * u, 2f * u, 18f * u)
+                    lineTo(2f * u, 6f * u)
+                    cubicTo(2f * u, 4.9f * u, 2.9f * u, 4f * u, 4f * u, 4f * u)
+                    lineTo(7.9f * u, 4f * u)
+                    cubicTo(8.57f * u, 4f * u, 9.2f * u, 4.33f * u, 9.58f * u, 4.88f)
+                    lineTo(10.42f * u, 6.12f * u)
+                    cubicTo(10.8f * u, 6.67f * u, 11.43f * u, 7f * u, 12.1f * u, 7f * u)
+                    lineTo(20f * u, 7f * u)
+                    cubicTo(21.1f * u, 7f * u, 22f * u, 7.9f * u, 22f * u, 9f * u)
+                    lineTo(22f * u, 18f * u)
+                    cubicTo(22f * u, 19.1f * u, 21.1f * u, 20f * u, 20f * u, 20f * u)
+                    close()
+                }
+                drawPath(folder, color = couleur, style = stroke)
+                drawLine(couleur, Offset(12f * u, 11f * u), Offset(12f * u, 17f * u), 2f * u, StrokeCap.Round)
+                drawLine(couleur, Offset(9f * u, 14f * u), Offset(15f * u, 14f * u), 2f * u, StrokeCap.Round)
+            }
+            LucideFabIcon.IMPORT_JSON -> {
+                drawLine(couleur, Offset(12f * u, 3f * u), Offset(12f * u, 15f * u), 2f * u, StrokeCap.Round)
+                val arrow = Path().apply {
+                    moveTo(7f * u, 10f * u)
+                    lineTo(12f * u, 15f * u)
+                    lineTo(17f * u, 10f * u)
+                }
+                drawPath(arrow, color = couleur, style = stroke)
+                val tray = Path().apply {
+                    moveTo(21f * u, 15f * u)
+                    lineTo(21f * u, 19f * u)
+                    cubicTo(21f * u, 20.1f * u, 20.1f * u, 21f * u, 19f * u, 21f * u)
+                    lineTo(5f * u, 21f * u)
+                    cubicTo(3.9f * u, 21f * u, 3f * u, 20.1f * u, 3f * u, 19f * u)
+                    lineTo(3f * u, 15f * u)
+                }
+                drawPath(tray, color = couleur, style = stroke)
+            }
+            LucideFabIcon.EXPORT_JSON -> {
+                drawLine(couleur, Offset(12f * u, 15f * u), Offset(12f * u, 3f * u), 2f * u, StrokeCap.Round)
+                val arrow = Path().apply {
+                    moveTo(17f * u, 8f * u)
+                    lineTo(12f * u, 3f * u)
+                    lineTo(7f * u, 8f * u)
+                }
+                drawPath(arrow, color = couleur, style = stroke)
+                val tray = Path().apply {
+                    moveTo(21f * u, 15f * u)
+                    lineTo(21f * u, 19f * u)
+                    cubicTo(21f * u, 20.1f * u, 20.1f * u, 21f * u, 19f * u, 21f * u)
+                    lineTo(5f * u, 21f * u)
+                    cubicTo(3.9f * u, 21f * u, 3f * u, 20.1f * u, 3f * u, 19f * u)
+                    lineTo(3f * u, 15f * u)
+                }
+                drawPath(tray, color = couleur, style = stroke)
+            }
+        }
+    }
+}
+
+@Composable
+private fun CategoryHeader(title: String, average: Double?) {
+    val avgText = remember(average) { formatGrade(average) }
+    val tint = remember(average) { gradeColor(average) }
+    Row(
+        modifier = Modifier.fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 8.dp)
+            .padding(top = 12.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = title,
+            fontSize = 18.sp,
+            fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.primary
+        )
+        Text(
+            text = avgText,
+            fontSize = 16.sp,
+            fontWeight = FontWeight.Bold,
+            color = tint
+        )
+    }
+}
+
+private fun computeGroups(
+    subjects: List<Subject>,
+    categories: List<String>
+): List<CategoryGroup> {
+    val map = LinkedHashMap<String, MutableList<Subject>>(categories.size + 1)
+    val n = categories.size
+    for (i in 0 until n) {
+        map[categories[i]] = ArrayList(4)
+    }
+    val sN = subjects.size
+    for (i in 0 until sN) {
+        val s = subjects[i]
+        val key = s.category
+        val list = map[key]
+        if (list != null) list.add(s) else {
+            val created = ArrayList<Subject>(4)
+            created.add(s)
+            map[key] = created
+        }
+    }
+    val result = ArrayList<CategoryGroup>(map.size)
+    for ((key, list) in map) {
+        if (list.isEmpty()) continue
+        val display = if (key == SANS_CATEGORIE) "Sans catégorie" else key
+        val ordered = ArrayList<Subject>(list.size)
+        ordered.addAll(list)
+        ordered.sortBy { it.name.lowercase() }
+        result.add(
+            CategoryGroup(
+                name = key,
+                displayName = display,
+                subjects = ordered,
+                average = computeAverage(ordered)
+            )
+        )
+    }
+    result.sortBy { if (it.name == SANS_CATEGORIE) "\uFFFF" else it.name.lowercase() }
+    return result
+}
+
+private fun computeAverage(subjects: List<Subject>): Double? {
+    var sum = 0.0
+    var count = 0
+    val n = subjects.size
+    for (i in 0 until n) {
+        val g = subjects[i].grade
+        if (g != null) { sum += g; count++ }
+    }
+    return if (count == 0) null else sum / count
+}
+
+
+--- FICHIER : ./app/src/main/java/com/notesjojoh/mg/ui/theme/Color.kt ---
+package com.notesjojoh.mg.ui.theme
+
+import androidx.compose.ui.graphics.Color
+
+val Purple = Color(0xFF6200EE)
+val PurpleDark = Color(0xFF3700B3)
+val Teal = Color(0xFF03DAC5)
+val Cyan = Color(0xFF00BCD4)
+val GradeRed = Color(0xFFE53935)
+val GradeOrange = Color(0xFFFB8C00)
+val GradeGreen = Color(0xFF43A047)
+val MutedText = Color(0xFF757575)
+
+
+--- FICHIER : ./app/src/main/java/com/notesjojoh/mg/ui/theme/Theme.kt ---
+package com.notesjojoh.mg.ui.theme
+
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.lightColorScheme
+import androidx.compose.runtime.Composable
+
+private val LightColors = lightColorScheme(
+    primary = Purple,
+    onPrimary = androidx.compose.ui.graphics.Color.White,
+    primaryContainer = androidx.compose.ui.graphics.Color(0xFFEDE7F6),
+    onPrimaryContainer = PurpleDark,
+    secondary = Teal,
+    tertiary = Cyan
+)
+
+@Composable
+fun JNotesTheme(content: @Composable () -> Unit) {
+    MaterialTheme(
+        colorScheme = LightColors,
+        typography = Typography,
+        content = content
+    )
+}
+
+
+--- FICHIER : ./app/src/main/java/com/notesjojoh/mg/ui/theme/Type.kt ---
+package com.notesjojoh.mg.ui.theme
+
+import androidx.compose.material3.Typography
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.sp
+
+val Typography = Typography(
+    bodyLarge = TextStyle(
+        fontFamily = FontFamily.Default,
+        fontWeight = FontWeight.Normal,
+        fontSize = 16.sp,
+        lineHeight = 24.sp,
+        letterSpacing = 0.5.sp
+    )
+)
+
+
+--- FICHIER : ./app/src/main/res/values/colors.xml ---
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="purple_200">#FFBB86FC</color>
+    <color name="purple_500">#FF6200EE</color>
+    <color name="purple_700">#FF3700B3</color>
+    <color name="teal_200">#FF03DAC5</color>
+    <color name="teal_700">#FF018786</color>
+    <color name="black">#FF000000</color>
+    <color name="white">#FFFFFFFF</color>
+    <color name="ic_launcher_background">#3DDC84</color>
+</resources>
+
+
+--- FICHIER : ./app/src/main/res/values/performance.xml ---
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <bool name="enable_edge_to_edge">false</bool>
+</resources>
+
+
+--- FICHIER : ./app/src/main/res/values/strings.xml ---
+<resources>
+    <string name="app_name">JNotes</string>
+</resources>
+
+--- FICHIER : ./app/src/main/res/values/themes.xml ---
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.JNotes" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:forceDarkAllowed">false</item>
+        <item name="android:windowBackground">@android:color/white</item>
+        <item name="android:colorPrimary">#FF6200EE</item>
+        <item name="android:colorPrimaryDark">#FF3700B3</item>
+        <item name="android:colorAccent">#FF03DAC5</item>
+    </style>
+</resources>
+
+
+--- FICHIER : ./app/src/main/res/xml/backup_rules.xml ---
+<?xml version="1.0" encoding="utf-8"?><!--
+   Sample backup rules file; uncomment and customize as necessary.
+   See https://developer.android.com/guide/topics/data/autobackup
+   for details.
+   Note: This file is ignored for devices older than API 31
+   See https://developer.android.com/about/versions/12/backup-restore
+-->
+<full-backup-content>
+    <!--
+   <include domain="sharedpref" path="."/>
+   <exclude domain="sharedpref" path="device.xml"/>
+-->
+</full-backup-content>
+
+--- FICHIER : ./app/src/main/res/xml/data_extraction_rules.xml ---
+<?xml version="1.0" encoding="utf-8"?><!--
+   Sample data extraction rules file; uncomment and customize as necessary.
+   See https://developer.android.com/about/versions/12/backup-restore#xml-changes
+   for details.
+-->
+<data-extraction-rules>
+    <cloud-backup>
+        <!-- TODO: Use <include> and <exclude> to control what is backed up.
+        <include .../>
+        <exclude .../>
+        -->
+    </cloud-backup>
+    <!--
+    <device-transfer>
+        <include .../>
+        <exclude .../>
+    </device-transfer>
+    -->
+</data-extraction-rules>
+
+--- FICHIER : ./app/src/test/java/com/notesjojoh/mg/ExampleUnitTest.kt ---
+package com.notesjojoh.mg
+
+import org.junit.Test
+
+import org.junit.Assert.*
+
+/**
+ * Example local unit test, which will execute on the development machine (host).
+ *
+ * See [testing documentation](http://d.android.com/tools/testing).
+ */
+class ExampleUnitTest {
+    @Test
+    fun addition_isCorrect() {
+        assertEquals(4, 2 + 2)
+    }
+}
+
+--- FICHIER : ./build.gradle.kts ---
+plugins {
+    alias(libs.plugins.android.application) apply false
+    alias(libs.plugins.kotlin.compose) apply false
+}
+
+
+--- FICHIER : ./gradle/gradle-daemon-jvm.properties ---
+#This file is generated by updateDaemonJvm
+toolchainUrl.FREE_BSD.AARCH64=https\://api.foojay.io/disco/v3.0/ids/ec7520a1e057cd116f9544c42142a16b/redirect
+toolchainUrl.FREE_BSD.X86_64=https\://api.foojay.io/disco/v3.0/ids/4c4f879899012ff0a8b2e2117df03b0e/redirect
+toolchainUrl.LINUX.AARCH64=https\://api.foojay.io/disco/v3.0/ids/ec7520a1e057cd116f9544c42142a16b/redirect
+toolchainUrl.LINUX.X86_64=https\://api.foojay.io/disco/v3.0/ids/4c4f879899012ff0a8b2e2117df03b0e/redirect
+toolchainUrl.MAC_OS.AARCH64=https\://api.foojay.io/disco/v3.0/ids/73bcfb608d1fde9fb62e462f834a3299/redirect
+toolchainUrl.MAC_OS.X86_64=https\://api.foojay.io/disco/v3.0/ids/846ee0d876d26a26f37aa1ce8de73224/redirect
+toolchainUrl.UNIX.AARCH64=https\://api.foojay.io/disco/v3.0/ids/ec7520a1e057cd116f9544c42142a16b/redirect
+toolchainUrl.UNIX.X86_64=https\://api.foojay.io/disco/v3.0/ids/4c4f879899012ff0a8b2e2117df03b0e/redirect
+toolchainUrl.WINDOWS.AARCH64=https\://api.foojay.io/disco/v3.0/ids/9482ddec596298c84656d31d16652665/redirect
+toolchainUrl.WINDOWS.X86_64=https\://api.foojay.io/disco/v3.0/ids/39701d92e1756bb2f141eb67cd4c660e/redirect
+toolchainVersion=21
+
+
+--- FICHIER : ./gradle/libs.versions.toml ---
+[versions]
+agp = "9.2.1"
+coreKtx = "1.19.0"
+junit = "4.13.2"
+junitVersion = "1.3.0"
+espressoCore = "3.7.0"
+lifecycleRuntimeKtx = "2.11.0"
+activityCompose = "1.13.0"
+kotlin = "2.2.10"
+composeBom = "2026.02.01"
+datastore = "1.1.1"
+coroutines = "1.7.3"
+
+[libraries]
+androidx-core-ktx = { group = "androidx.core", name = "core-ktx", version.ref = "coreKtx" }
+junit = { group = "junit", name = "junit", version.ref = "junit" }
+androidx-junit = { group = "androidx.test.ext", name = "junit", version.ref = "junitVersion" }
+androidx-espresso-core = { group = "androidx.test.espresso", name = "espresso-core", version.ref = "espressoCore" }
+androidx-lifecycle-runtime-ktx = { group = "androidx.lifecycle", name = "lifecycle-runtime-ktx", version.ref = "lifecycleRuntimeKtx" }
+androidx-activity-compose = { group = "androidx.activity", name = "activity-compose", version.ref = "activityCompose" }
+androidx-compose-bom = { group = "androidx.compose", name = "compose-bom", version.ref = "composeBom" }
+androidx-compose-ui = { group = "androidx.compose.ui", name = "ui" }
+androidx-compose-ui-graphics = { group = "androidx.compose.ui", name = "ui-graphics" }
+androidx-compose-ui-tooling = { group = "androidx.compose.ui", name = "ui-tooling" }
+androidx-compose-ui-tooling-preview = { group = "androidx.compose.ui", name = "ui-tooling-preview" }
+androidx-compose-ui-test-manifest = { group = "androidx.compose.ui", name = "ui-test-manifest" }
+androidx-compose-ui-test-junit4 = { group = "androidx.compose.ui", name = "ui-test-junit4" }
+androidx-compose-material3 = { group = "androidx.compose.material3", name = "material3" }
+androidx-compose-material-icons-core = { group = "androidx.compose.material", name = "material-icons-core" }
+androidx-datastore-preferences = { group = "androidx.datastore", name = "datastore-preferences", version.ref = "datastore" }
+kotlinx-coroutines-android = { group = "org.jetbrains.kotlinx", name = "kotlinx-coroutines-android", version.ref = "coroutines" }
+
+[plugins]
+android-application = { id = "com.android.application", version.ref = "agp" }
+kotlin-compose = { id = "org.jetbrains.kotlin.plugin.compose", version.ref = "kotlin" }
+
+
+--- FICHIER : ./gradle.properties ---
+org.gradle.jvmargs=-Xmx2048m -Dfile.encoding=UTF-8
+org.gradle.parallel=true
+org.gradle.configuration-cache=true
+android.enableR8.fullMode=true
+kotlin.code.style=official
+
+
+--- FICHIER : ./gradle/wrapper/gradle-wrapper.properties ---
+#Tue Jul 07 21:26:26 CEST 2026
+distributionBase=GRADLE_USER_HOME
+distributionPath=wrapper/dists
+distributionUrl=https\://services.gradle.org/distributions/gradle-9.4.1-bin.zip
+networkTimeout=10000
+validateDistributionUrl=true
+zipStoreBase=GRADLE_USER_HOME
+zipStorePath=wrapper/dists
+
+
+--- FICHIER : ./keystore.properties ---
+storePassword=jnotes123
+keyPassword=jnotes123
+keyAlias=jnotes
+storeFile=jnotes.keystore
+
+
+--- FICHIER : ./README.md ---
+# 📚 JNotes - Application de gestion de notes
+
+Application Android moderne développée avec **Kotlin** et **Jetpack Compose** pour gérer facilement vos notes et matières.
+
+![Kotlin](https://img.shields.io/badge/Kotlin-1.9.0-purple.svg)
+![Android](https://img.shields.io/badge/Android-API%2024+-green.svg)
+![Jetpack Compose](https://img.shields.io/badge/Jetpack%20Compose-2024.09.00-blue.svg)
+![License](https://img.shields.io/badge/License-MIT-blue.svg)
+
+---
+
+## 📱 Fonctionnalités
+
+- 📚 **Gestion des matières** : Ajoutez, modifiez et supprimez des matières
+- 📝 **Saisie des notes** : Notes de 0 à 20 avec validation automatique
+- 📊 **Catégories personnalisables** : Organisez vos matières par catégorie
+- 📈 **Calcul automatique** : 
+  - Moyenne générale
+  - Moyenne par catégorie
+  - Total des points par catégorie
+- 🎨 **Interface moderne** : Design Material 3 avec thème personnalisé
+- 💾 **Sauvegarde locale** : Données persistantes avec DataStore
+- 🔄 **Rafraîchissement** : Rechargez les données en un clic
+
+---
+
+## 📸 Captures d'écran
+
+### Navigation dans l'application
+
+| Écran | Description |
+|-------|-------------|
+| <img src="captures/1.jpg" width="200"/> | **Icône de l'application** - Logo JNotes |
+| <img src="captures/2.jpg" width="200"/> | **Écran principal** - Liste des matières par catégorie avec leurs notes |
+| <img src="captures/3.jpg" width="200"/> | **Ajout d'une matière** - Dialogue de saisie avec nom, note et catégorie |
+| <img src="captures/4.jpg" width="200"/> | **Sélection de catégorie** - Liste déroulante des catégories disponibles |
+| <img src="captures/5.jpg" width="200"/> | **Gestion des catégories** - Ajout et suppression de catégories |
+
+---
+
+## 🛠️ Prérequis
+
+Avant de commencer, assurez-vous d'avoir installé :
+
+| Outil | Version minimale | Téléchargement |
+|-------|------------------|----------------|
+| **Android Studio** | Hedgehog (2023.1.1) | [Télécharger](https://developer.android.com/studio) |
+| **JDK** | 17 ou supérieur | [Télécharger](https://adoptium.net/) |
+| **Git** | 2.30+ | [Télécharger](https://git-scm.com/) |
+
+---
+
+## 📥 Installation
+---
+### 1️⃣ Cloner le projet
+
+
+### Via HTTPS
+git clone https://github.com/Johanes-mg/JNotes.git
+
+
+### Accéder au dossier
+cd JNotes
+
+---
+### 2️⃣ Ouvrir dans Android Studio
+
+## Android Studio
+Lancer le programme
+
+Sélectionnez le dossier JNotes et faites vos modifs
+
+## 📦 Génération de l'apk
+
+### Nettoyer le projet et debug 
+
+## Sur Windows (PowerShell ou CMD)
+gradlew clean
+gradlew assembleDebug
+
+## Sur Linux
+./gradlew clean
+./gradlew assembleDebug
+
+---
+#### 📂 Où trouver l'APK Debug ?
+
+~JNotes\app\build\outputs\apk\debug\app-debug.apk
+---
+## Auteur
+
+Johanès Falitiana
+
+## Licence
+
+MIT
+
+
+--- FICHIER : ./settings.gradle.kts ---
+pluginManagement {
+    repositories {
+        google {
+            content {
+                includeGroupByRegex("com\\.android.*")
+                includeGroupByRegex("com\\.google.*")
+                includeGroupByRegex("androidx.*")
+            }
+        }
+        mavenCentral()
+        gradlePluginPortal()
+    }
+}
+plugins {
+    id("org.gradle.toolchains.foojay-resolver-convention") version "1.0.0"
+}
+dependencyResolutionManagement {
+    repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
+    repositories {
+        google()
+        mavenCentral()
+    }
+}
+
+rootProject.name = "JNotes"
+include(":app")
+
+
